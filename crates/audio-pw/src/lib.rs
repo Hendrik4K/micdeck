@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use micdeck_core::lang::tr;
 use micdeck_core::{AudioEvent, AudioGraph, AudioService, AudioSource, MeterState};
 use pipewire as pw;
 use pw::spa::param::ParamType;
@@ -120,19 +121,19 @@ fn session(
 ) -> (pw::channel::Receiver<Command>, End) {
     let mainloop = match pw::main_loop::MainLoopRc::new(None) {
         Ok(m) => m,
-        Err(e) => return (rx, End::Lost(format!("PipeWire-Schleife nicht verfügbar ({e})"))),
+        Err(e) => return (rx, End::Lost(tr(format!("PipeWire-Schleife nicht verfügbar ({e})"), format!("PipeWire loop not available ({e})")))),
     };
     let context = match pw::context::ContextRc::new(&mainloop, None) {
         Ok(c) => c,
-        Err(e) => return (rx, End::Lost(format!("PipeWire-Kontext nicht verfügbar ({e})"))),
+        Err(e) => return (rx, End::Lost(tr(format!("PipeWire-Kontext nicht verfügbar ({e})"), format!("PipeWire context not available ({e})")))),
     };
     let core = match context.connect_rc(None) {
         Ok(c) => c,
-        Err(_) => return (rx, End::Lost("Keine Verbindung zum PipeWire-Dienst".into())),
+        Err(_) => return (rx, End::Lost(tr("Keine Verbindung zum PipeWire-Dienst", "No connection to the PipeWire service").into())),
     };
     let registry = match core.get_registry_rc() {
         Ok(r) => r,
-        Err(e) => return (rx, End::Lost(format!("PipeWire-Registry nicht verfügbar ({e})"))),
+        Err(e) => return (rx, End::Lost(tr(format!("PipeWire-Registry nicht verfügbar ({e})"), format!("PipeWire registry not available ({e})")))),
     };
     log::info!("connected to PipeWire");
 
@@ -156,7 +157,10 @@ fn session(
                 }
                 if lost {
                     end.borrow_mut()
-                        .get_or_insert(End::Lost(format!("Verbindung zu PipeWire unterbrochen ({message})")));
+                        .get_or_insert(End::Lost(tr(
+                            format!("Verbindung zu PipeWire unterbrochen ({message})"),
+                            format!("Connection to PipeWire interrupted ({message})"),
+                        )));
                     if let Some(mainloop) = mainloop.upgrade() {
                         mainloop.quit();
                     }
@@ -218,7 +222,7 @@ fn session(
     shared.borrow_mut().shutdown();
     drop(timer);
     let rx = attached.deattach();
-    let end = end.borrow_mut().take().unwrap_or(End::Lost("PipeWire-Verbindung beendet".into()));
+    let end = end.borrow_mut().take().unwrap_or_else(|| End::Lost(tr("PipeWire-Verbindung beendet", "PipeWire connection ended").into()));
     (rx, end)
 }
 
@@ -245,8 +249,8 @@ struct Shared {
     started: Instant,
     devices: HashMap<u32, DeviceEntry>,
     nodes: HashMap<u32, NodeEntry>,
-    /// Other programs' recording streams: node id → program name.
-    capture_streams: HashMap<u32, String>,
+    /// Other programs' recording streams: node id → program name, if known.
+    capture_streams: HashMap<u32, Option<String>>,
     /// Links: link id → (output node, input node).
     links: HashMap<u32, (u32, u32)>,
     metadata: Option<MetadataEntry>,
@@ -373,9 +377,9 @@ impl Shared {
                 if own || get("stream.monitor") == Some("true") {
                     return;
                 }
-                let name = get("application.name").or(get("node.name")).unwrap_or("Ein Programm");
+                let name = get("application.name").or(get("node.name")).map(str::to_string);
                 let mut s = this.borrow_mut();
-                s.capture_streams.insert(id, name.to_string());
+                s.capture_streams.insert(id, name);
                 s.dirty = true;
             }
             ObjectType::Link => {
@@ -525,7 +529,8 @@ impl Shared {
             .links
             .values()
             .filter(|(out, _)| *out == id)
-            .filter_map(|(_, input)| self.capture_streams.get(input).cloned())
+            .filter_map(|(_, input)| self.capture_streams.get(input))
+            .map(|name| name.clone().unwrap_or_else(|| tr("Ein Programm", "A program").into()))
             .collect();
         apps.sort();
         apps.dedup();

@@ -1,6 +1,7 @@
 //! Decides when a desktop notification is worth showing. Works on snapshots
 //! only, so it is testable without a desktop.
 
+use crate::lang::tr;
 use crate::verdict::{Level, Snapshot};
 
 /// A problem must last this long before it is announced, so a replug or a
@@ -40,7 +41,10 @@ impl Notifier {
 
         let has_receiver = snap.receiver.is_some();
         if self.had_receiver && !has_receiver && self.was_ready {
-            out.push(notice("Empfänger getrennt", "Der DJI-Empfänger wurde vom USB getrennt."));
+            out.push(notice(
+                tr("Empfänger getrennt", "Receiver disconnected"),
+                tr("Der DJI-Empfänger wurde vom USB getrennt.", "The DJI receiver was disconnected from USB."),
+            ));
             self.problem_announced = true;
         }
         self.had_receiver = has_receiver;
@@ -58,8 +62,11 @@ impl Notifier {
                     let since = *self.tx_lost_since[i].get_or_insert(now_ms);
                     if now_ms.saturating_sub(since) >= HOLD_MS {
                         out.push(notice(
-                            format!("Sender {} getrennt", tx.unit),
-                            format!("Sender {} hat keine Funkverbindung mehr zum Empfänger.", tx.unit),
+                            tr(format!("Sender {} getrennt", tx.unit), format!("Transmitter {} disconnected", tx.unit)),
+                            tr(
+                                format!("Sender {} hat keine Funkverbindung mehr zum Empfänger.", tx.unit),
+                                format!("Transmitter {} lost its radio link to the receiver.", tx.unit),
+                            ),
                         ));
                         self.tx_was_connected[i] = false;
                         self.tx_lost_since[i] = None;
@@ -86,7 +93,7 @@ impl Notifier {
             Level::Ok => {
                 self.error_since = None;
                 if self.problem_announced {
-                    out.push(notice("Wieder einsatzbereit", snap.verdict.detail.clone()));
+                    out.push(notice(tr("Wieder einsatzbereit", "Ready again"), snap.verdict.detail.clone()));
                     self.problem_announced = false;
                 }
                 self.was_ready = true;

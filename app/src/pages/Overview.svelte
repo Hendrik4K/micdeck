@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DeviceImages, LevelFrame, Snapshot } from "../lib/types";
+  import type { DeviceImages, LevelFrame, SetupStep, Snapshot } from "../lib/types";
   import type { DeviceName } from "../lib/api";
   import type { Page } from "../lib/Nav.svelte";
   import Stage from "../lib/Stage.svelte";
@@ -7,6 +7,7 @@
   import MuteButton from "../lib/MuteButton.svelte";
   import MicTest from "../lib/MicTest.svelte";
   import QuickSettings from "../lib/QuickSettings.svelte";
+  import SetupCard from "../lib/SetupCard.svelte";
   import { fade } from "svelte/transition";
 
   let {
@@ -14,6 +15,7 @@
     level,
     images,
     labels,
+    setup,
     now,
     actions,
     go,
@@ -22,6 +24,8 @@
     level: LevelFrame | null;
     images: DeviceImages;
     labels: string[];
+    /** First-run steps still open. */
+    setup: SetupStep[];
     now: number;
     actions: {
       toggleMute: () => void;
@@ -31,6 +35,8 @@
       setJack: (nodeName: string) => void;
       setImage: (device: DeviceName, file: File) => Promise<void>;
       resetImage: (device: DeviceName) => Promise<void>;
+      runSetup: (step: SetupStep) => Promise<void>;
+      setDefaultInput: () => Promise<void>;
     };
     go: (page: Page) => void;
   } = $props();
@@ -58,6 +64,7 @@
 </script>
 
 <div class="page">
+  <SetupCard {snapshot} steps={setup} onrun={actions.runSetup} ondefault={actions.setDefaultInput} />
   <Stage {snapshot} {images} onjack={actions.setJack} onimage={actions.setImage} onresetimage={actions.resetImage} />
   <div class="columns">
     <LevelMeter

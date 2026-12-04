@@ -21,6 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use dji_protocol::packet::{self, Dialect};
 use dji_protocol::{DeviceModel, DeviceStatus};
 use micdeck_core::device_settings::writable;
+use micdeck_core::lang::tr;
 use micdeck_core::{LinkState, UsbEvent, UsbReceiver, WritePhase, WriteReport, DJI_VENDOR_ID};
 use nusb::hotplug::HotplugEvent;
 use nusb::transfer::{Buffer, Bulk, In, Out, TransferError};
@@ -161,11 +162,15 @@ fn watch_bus(tx: &Sender<Msg>, sink: &Sink, stop: &AtomicBool) {
                     return;
                 }
             }
-            sink(UsbEvent::WatchFailed { message: "Die Hotplug-Überwachung wurde beendet".into() });
+            sink(UsbEvent::WatchFailed {
+                message: tr("Die Hotplug-Überwachung wurde beendet", "Hotplug monitoring stopped").into(),
+            });
         }
         Err(e) => {
             log::warn!("USB hotplug unavailable: {e}");
-            sink(UsbEvent::WatchFailed { message: format!("Hotplug nicht verfügbar ({e})") });
+            sink(UsbEvent::WatchFailed {
+                message: tr(format!("Hotplug nicht verfügbar ({e})"), format!("Hotplug not available ({e})")),
+            });
         }
     }
     poll_bus(tx, stop);
@@ -288,7 +293,9 @@ impl Supervisor {
             Msg::Write { key, request } => {
                 let actor = self.devices.values().find(|t| t.receiver.key == key).and_then(|t| t.actor_writes.as_ref());
                 if !actor.is_some_and(|writes| writes.send(request.clone()).is_ok()) {
-                    let phase = WritePhase::Rejected { reason: "Keine Verbindung zum Empfänger.".into() };
+                    let phase = WritePhase::Rejected {
+                        reason: tr("Keine Verbindung zum Empfänger.", "No connection to the receiver.").into(),
+                    };
                     (self.sink)(UsbEvent::Write { key, report: report(&request, phase) });
                 }
             }
@@ -460,7 +467,10 @@ impl Actor {
             ErrorKind::PermissionDenied => EndReason::PermissionDenied,
             ErrorKind::Busy => EndReason::Busy,
             ErrorKind::Disconnected => EndReason::Gone,
-            _ => EndReason::Failed(format!("Steuerschnittstelle nicht verfügbar ({e})")),
+            _ => EndReason::Failed(tr(
+                format!("Steuerschnittstelle nicht verfügbar ({e})"),
+                format!("Control interface not available ({e})"),
+            )),
         }
     }
 
@@ -489,19 +499,20 @@ impl Actor {
         // the receiver when it is written – the only known way to restart it.
         let setting = if request.setting == RESTART { PLUG_FREE } else { request.setting.as_str() };
         if request.setting != RESTART && !writable(&request.setting, &request.value) {
-            self.emit(reject("MicDeck sendet diese Einstellung nicht."));
+            self.emit(reject(tr("MicDeck sendet diese Einstellung nicht.", "MicDeck doesn't send this setting.")));
             return None;
         }
         let Some(dialect) = dialect else {
-            self.emit(reject("Der Empfänger hat sich noch nicht gemeldet."));
+            self.emit(reject(tr("Der Empfänger hat sich noch nicht gemeldet.", "The receiver hasn't checked in yet.")));
             return None;
         };
         let Some(command) = self.model.build_command(*seq, dialect, setting, &request.value, None) else {
-            self.emit(reject("Mit dieser Firmware nicht möglich."));
+            self.emit(reject(tr("Mit dieser Firmware nicht möglich.", "Not possible with this firmware.")));
             return None;
         };
         let Some(out) = out else {
-            self.emit(report(&request, WritePhase::Failed { message: "Kein Schreibzugriff auf den Empfänger.".into() }));
+            let message = tr("Kein Schreibzugriff auf den Empfänger.", "No write access to the receiver.").into();
+            self.emit(report(&request, WritePhase::Failed { message }));
             return None;
         };
         let flight = InFlight {
@@ -514,7 +525,8 @@ impl Actor {
         *seq = seq.wrapping_add(1).max(1);
         let done = out.transfer_blocking(Buffer::from(command), OUT_TIMEOUT);
         if let Err(e) = done.status {
-            self.emit(flight.report(WritePhase::Failed { message: format!("Senden fehlgeschlagen ({e})") }));
+            let message = tr(format!("Senden fehlgeschlagen ({e})"), format!("Sending failed ({e})"));
+            self.emit(flight.report(WritePhase::Failed { message }));
             return None;
         }
         self.emit(flight.report(WritePhase::Sent));
@@ -625,11 +637,12 @@ impl Actor {
                     ep.submit(done.buffer);
                 }
                 Err(TransferError::Disconnected) => break EndReason::Gone,
-                Err(e) => break EndReason::Failed(format!("Lesefehler ({e})")),
+                Err(e) => break EndReason::Failed(tr(format!("Lesefehler ({e})"), format!("Read error ({e})"))),
             }
         };
         if let Some(f) = flight {
-            self.emit(f.report(WritePhase::Failed { message: "Verbindung zum Empfänger beendet.".into() }));
+            let message = tr("Verbindung zum Empfänger beendet.", "Connection to the receiver ended.").into();
+            self.emit(f.report(WritePhase::Failed { message }));
         }
         drop(out);
 

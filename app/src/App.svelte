@@ -1,16 +1,18 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { connect, type Backend, type DeviceName } from "./lib/api";
-  import type { AppSettingName, AppSettings, CheckLevel, DeviceImages, LevelFrame, Snapshot } from "./lib/types";
+  import type { AppSettingName, AppSettings, CheckLevel, DeviceImages, LevelFrame, SetupStep, Snapshot } from "./lib/types";
   import Nav, { type Page } from "./lib/Nav.svelte";
   import Overview from "./pages/Overview.svelte";
   import Device from "./pages/Device.svelte";
   import Diagnose from "./pages/Diagnose.svelte";
   import AppPage from "./pages/AppPage.svelte";
+  import { i18n, t, type Lang } from "./lib/i18n.svelte";
 
   let snapshot = $state<Snapshot | null>(null);
   let level = $state<LevelFrame | null>(null);
   let appSettings = $state<AppSettings | null>(null);
+  let setupSteps = $state<SetupStep[]>([]);
   let images = $state<DeviceImages>({ receiver: null, transmitter: null, leds: null });
   let failure = $state<string | null>(null);
   let page = $state<Page>(storedPage());
@@ -199,7 +201,9 @@
   // In stereo mode the receiver puts transmitter 1 left and 2 right.
   const channelLabels = $derived.by(() => {
     const stereo = snapshot?.receiver?.settings["stereo"] === "stereo";
-    return stereo ? ["Sender 1 · L", "Sender 2 · R"] : ["Links", "Rechts"];
+    return stereo
+      ? [t("Sender 1 · L", "Transmitter 1 · L"), t("Sender 2 · R", "Transmitter 2 · R")]
+      : [t("Links", "Left"), t("Rechts", "Right")];
   });
 
   const worst = $derived.by((): CheckLevel => {
@@ -220,11 +224,32 @@
     resetImage: async (device: DeviceName) => {
       if (backend) images = await backend.resetDeviceImage(device);
     },
+    runSetup: async (step: SetupStep) => {
+      if (backend) setupSteps = await backend.runSetup(step);
+    },
+    setDefaultInput: async () => {
+      await backend?.setDefaultInput();
+    },
   };
 
   async function setAppSetting(setting: AppSettingName, on: boolean) {
     if (backend) appSettings = await backend.setAppSetting(setting, on);
   }
+
+  async function setLanguage(language: Lang) {
+    i18n.lang = language;
+    if (backend) appSettings = await backend.setLanguage(language);
+  }
+
+  // The backend's choice (saved pick or system language) wins.
+  $effect(() => {
+    if (appSettings) i18n.lang = appSettings.language;
+  });
+
+  // The window title and the page language follow too.
+  $effect(() => {
+    document.documentElement.lang = i18n.lang;
+  });
 
   onMount(() => {
     let closed = false;
@@ -252,6 +277,7 @@
         snapshot = await backend.initial();
         appSettings = await backend.appSettings();
         images = await backend.deviceImages();
+        setupSteps = await backend.setupSteps();
         const asked = (await backend.startPage()) as Page | null;
         if (asked && PAGES.includes(asked)) page = asked;
         if (closed) return;
@@ -298,30 +324,30 @@
       {/if}
       <Nav {page} diagnose={worst} muted={snapshot?.audio.source?.muted === true} onselect={go} />
       {#if snapshot?.simulated}
-        <div class="demo" role="status" title="{snapshot.demoLabel ?? 'Simulierte Daten'} – keine echten Messwerte">
+        <div class="demo" role="status" title="{snapshot.demoLabel ?? t('Simulierte Daten', 'Simulated data')} – {t('keine echten Messwerte', 'no real measurements')}">
           <strong>Demo</strong>
-          <span>{snapshot.demoLabel ?? "Simulierte Daten"}</span>
+          <span>{snapshot.demoLabel ?? t("Simulierte Daten", "Simulated data")}</span>
         </div>
       {/if}
     </header>
 
     {#if failure}
       <section class="card">
-        <h3 class="label-caps">Fehler</h3>
+        <h3 class="label-caps">{t("Fehler", "Error")}</h3>
         <p class="muted">{failure}</p>
       </section>
     {:else if snapshot}
       {#if page === "overview"}
-        <Overview {snapshot} {level} {images} labels={channelLabels} {now} {actions} {go} />
+        <Overview {snapshot} {level} {images} labels={channelLabels} setup={setupSteps} {now} {actions} {go} />
       {:else if page === "device"}
-        <Device {snapshot} {images} {now} onchange={actions.setSetting} onrestart={actions.restart} />
+        <Device {snapshot} {images} {now} onchange={actions.setSetting} onrestart={actions.restart} onlanguage={setLanguage} />
       {:else if page === "diagnose"}
         <Diagnose {snapshot} />
       {:else}
-        <AppPage settings={appSettings} onchange={setAppSetting} />
+        <AppPage settings={appSettings} onchange={setAppSetting} onlanguage={setLanguage} />
       {/if}
     {:else}
-      <p class="muted">Starte …</p>
+      <p class="muted">{t("Starte …", "Starting …")}</p>
     {/if}
   </main>
 </div>

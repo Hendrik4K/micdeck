@@ -8,7 +8,8 @@
 // of the built-in pictures.
 
 import type { Backend } from "./api";
-import type { AppSettings, Check, DeviceImages, LevelFrame, SettingView, Snapshot, TransmitterView, WriteLogEntry } from "./types";
+import type { AppSettings, Check, SetupStep, DeviceImages, LevelFrame, SettingView, Snapshot, TransmitterView, WriteLogEntry } from "./types";
+import { i18n, t } from "./i18n.svelte";
 
 const NODE = "preview.dji-mic-mini.input";
 
@@ -18,34 +19,61 @@ type Spec = Omit<SettingView, "switch" | "value" | "locked" | "unsupported" | "f
 };
 
 // Mirrors SPECS in crates/micdeck-core/src/device_settings.rs (preview only).
-const SPECS: Spec[] = [
-  { id: "noise-cancel-power", group: "receiver", label: "Rauschminderung", description: "Filtert Umgebungsgeräusche heraus. Ein kurzer Druck auf die Sendertaste schaltet sie ebenfalls um.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: null, needsTx: false },
-  { id: "noise-cancel", group: "receiver", label: "Geräuschunterdrückung", description: "Einfach bewahrt die Klangtreue in ruhigen Räumen, Stark filtert mehr Lärm, etwa draußen.",
-    options: [{ value: "basic", label: "Einfach" }, { value: "strong", label: "Stark" }], locked: null, needsTx: false },
-  { id: "stereo", group: "receiver", label: "Audio-Kanal", description: "Stereo legt Sender 1 auf links und Sender 2 auf rechts.",
-    options: [{ value: "mono", label: "Mono" }, { value: "stereo", label: "Stereo" }], locked: null, needsTx: false },
-  { id: "safety-track", group: "receiver", label: "Backup-Aufnahme", description: "Nimmt eine zweite, leisere Spur als Reserve auf. Die Spuren trennst du später beim Schnitt.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: null, needsTx: false },
-  { id: "low-cut", group: "receiver", label: "Hochpassfilter", description: "Senkt tiefe Störgeräusche wie Wind, Trittschall und Brummen ab.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: null, needsTx: true },
-  { id: "clip-limiter", group: "receiver", label: "Clipping-Kontrolle", description: "Nimmt die Lautstärke automatisch zurück, bevor das Signal übersteuert.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: null, needsTx: false },
-  { id: "auto-off-15m", group: "receiver", label: "Automatische Abschaltung", description: "Schaltet den Empfänger aus, wenn er 15 Minuten ohne Verbindung und unbenutzt ist.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: null, needsTx: false },
-  { id: "camera-power", group: "receiver", label: "Empfänger An/Aus mit Kamera", description: "Schaltet den Empfänger zusammen mit der Kamera ein und aus.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: null, needsTx: false },
-  { id: "plug-free", group: "receiver", label: "Externer Lautsprecher ohne Stecker", description: "Tonausgabe über den Adapter für Mobilgeräte am Erweiterungsanschluss.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: "Das Umschalten startet den Empfänger neu und unterbricht den Ton am PC. Bitte in der DJI-App ändern.", needsTx: false },
-  { id: "tx-auto-off-15m", group: "transmitter", label: "Automatische Abschaltung", description: "Schaltet den Sender aus, wenn er 15 Minuten nicht verbunden ist, nicht aufnimmt und nicht bedient wird.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: null, needsTx: true },
-  { id: "noise-cancel-button", group: "transmitter", label: "Einschalttaste für Rauschminderung", description: "Ein kurzer Druck auf die Sendertaste schaltet die Rauschminderung ein oder aus.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: null, needsTx: true },
-  { id: "mic-leds", group: "transmitter", label: "Mikrofon-LED", description: "Statusleuchte am Sender.",
-    options: [{ value: "off", label: "Aus" }, { value: "on", label: "An" }], locked: null, needsTx: true },
-  { id: "voice-tone", group: "transmitter", label: "Klangfarbe", description: "Standard, voller oder heller Klang.",
-    options: [{ value: "standard", label: "Standard" }, { value: "rich", label: "Voll" }, { value: "bright", label: "Hell" }], locked: "Gibt es nur beim DJI Mic Mini 2.", needsTx: true },
-];
+// A function, so the texts follow the language switch.
+function specs(): Spec[] {
+  const offOn = [{ value: "off", label: t("Aus", "Off") }, { value: "on", label: t("An", "On") }];
+  return [
+    { id: "noise-cancel-power", group: "receiver", label: t("Rauschminderung", "Noise reduction"),
+      description: t("Filtert Umgebungsgeräusche heraus. Ein kurzer Druck auf die Sendertaste schaltet sie ebenfalls um.",
+        "Filters out background noise. A short press of the transmitter button toggles it too."),
+      options: offOn, locked: null, needsTx: false },
+    { id: "noise-cancel", group: "receiver", label: t("Geräuschunterdrückung", "Noise suppression"),
+      description: t("Einfach bewahrt die Klangtreue in ruhigen Räumen, Stark filtert mehr Lärm, etwa draußen.",
+        "Basic keeps the sound natural in quiet rooms, Strong filters more noise, e.g. outdoors."),
+      options: [{ value: "basic", label: t("Einfach", "Basic") }, { value: "strong", label: t("Stark", "Strong") }], locked: null, needsTx: false },
+    { id: "stereo", group: "receiver", label: t("Audio-Kanal", "Audio channel"),
+      description: t("Stereo legt Sender 1 auf links und Sender 2 auf rechts.", "Stereo puts transmitter 1 on the left and transmitter 2 on the right."),
+      options: [{ value: "mono", label: "Mono" }, { value: "stereo", label: "Stereo" }], locked: null, needsTx: false },
+    { id: "safety-track", group: "receiver", label: t("Backup-Aufnahme", "Safety track"),
+      description: t("Nimmt eine zweite, leisere Spur als Reserve auf. Die Spuren trennst du später beim Schnitt.",
+        "Records a second, quieter track as a backup. You split the tracks later when editing."),
+      options: offOn, locked: null, needsTx: false },
+    { id: "low-cut", group: "receiver", label: t("Hochpassfilter", "Low-cut filter"),
+      description: t("Senkt tiefe Störgeräusche wie Wind, Trittschall und Brummen ab.", "Reduces low rumble such as wind, footsteps and hum."),
+      options: offOn, locked: null, needsTx: true },
+    { id: "clip-limiter", group: "receiver", label: t("Clipping-Kontrolle", "Clipping control"),
+      description: t("Nimmt die Lautstärke automatisch zurück, bevor das Signal übersteuert.", "Turns the level down automatically before the signal clips."),
+      options: offOn, locked: null, needsTx: false },
+    { id: "auto-off-15m", group: "receiver", label: t("Automatische Abschaltung", "Auto power-off"),
+      description: t("Schaltet den Empfänger aus, wenn er 15 Minuten ohne Verbindung und unbenutzt ist.",
+        "Switches the receiver off after 15 minutes without a connection or use."),
+      options: offOn, locked: null, needsTx: false },
+    { id: "camera-power", group: "receiver", label: t("Empfänger An/Aus mit Kamera", "Receiver on/off with camera"),
+      description: t("Schaltet den Empfänger zusammen mit der Kamera ein und aus.", "Switches the receiver on and off together with the camera."),
+      options: offOn, locked: null, needsTx: false },
+    { id: "plug-free", group: "receiver", label: t("Externer Lautsprecher ohne Stecker", "Plug-free external speaker"),
+      description: t("Tonausgabe über den Adapter für Mobilgeräte am Erweiterungsanschluss.", "Sound output through the mobile adapter on the expansion port."),
+      options: offOn,
+      locked: t("Das Umschalten startet den Empfänger neu und unterbricht den Ton am PC. Bitte in der DJI-App ändern.",
+        "Switching restarts the receiver and cuts the sound on the PC. Please change it in the DJI app."),
+      needsTx: false },
+    { id: "tx-auto-off-15m", group: "transmitter", label: t("Automatische Abschaltung", "Auto power-off"),
+      description: t("Schaltet den Sender aus, wenn er 15 Minuten nicht verbunden ist, nicht aufnimmt und nicht bedient wird.",
+        "Switches the transmitter off after 15 minutes without a connection, recording or use."),
+      options: offOn, locked: null, needsTx: true },
+    { id: "noise-cancel-button", group: "transmitter", label: t("Einschalttaste für Rauschminderung", "Noise reduction button"),
+      description: t("Ein kurzer Druck auf die Sendertaste schaltet die Rauschminderung ein oder aus.",
+        "A short press of the transmitter button switches noise reduction on or off."),
+      options: offOn, locked: null, needsTx: true },
+    { id: "mic-leds", group: "transmitter", label: t("Mikrofon-LED", "Microphone LED"),
+      description: t("Statusleuchte am Sender.", "Status light on the transmitter."),
+      options: offOn, locked: null, needsTx: true },
+    { id: "voice-tone", group: "transmitter", label: t("Klangfarbe", "Voice tone"),
+      description: t("Standard, voller oder heller Klang.", "Standard, rich or bright sound."),
+      options: [{ value: "standard", label: "Standard" }, { value: "rich", label: t("Voll", "Rich") }, { value: "bright", label: t("Hell", "Bright") }],
+      locked: t("Gibt es nur beim DJI Mic Mini 2.", "Only available on the DJI Mic Mini 2."), needsTx: true },
+  ];
+}
 
 /** What the simulated receiver reports. */
 const values: Record<string, string> = {
@@ -63,21 +91,23 @@ const JACKS = [
 let jackAt = 0;
 let images: DeviceImages = { receiver: null, transmitter: null, leds: null };
 let restartUntil = 0;
+let setupOpen: SetupStep[] =
+  typeof location !== "undefined" && new URLSearchParams(location.search).has("setup") ? ["usbRule", "panelApplet", "startMenu"] : [];
 let appSettings: AppSettings = {
-  dockDictation: true, dockMute: false, autostart: false, autostartAvailable: true,
+  dockDictation: true, dockMute: false, autostart: false, autostartAvailable: true, language: i18n.lang,
 };
 
 function settingViews(kind: string): SettingView[] {
   const live = kind === "ready" || kind === "no-tx" || kind === "charging" || kind === "test" || kind === "muted" || kind === "low";
-  return SPECS.map((spec) => {
+  return specs().map((spec) => {
     const value = !live || (spec.needsTx && kind === "no-tx") ? null : values[spec.id];
     let locked = spec.locked;
-    if (!locked && kind === "unplugged") locked = "Kein Empfänger angeschlossen.";
-    else if (!locked && !live) locked = "Keine Statusdaten vom Empfänger.";
-    else if (!locked && value === null) locked = "Erst einen Sender einschalten, dann lässt sich das einstellen.";
-    else if (!locked && spec.id === "noise-cancel" && values["noise-cancel-power"] === "off") locked = "Erst die Rauschminderung einschalten.";
-    else if (!locked && spec.id === "safety-track" && values.stereo === "stereo") locked = "Nur im Mono-Modus verfügbar.";
-    else if (!locked && spec.id === "stereo" && values["safety-track"] === "on") locked = "Erst die Backup-Aufnahme ausschalten.";
+    if (!locked && kind === "unplugged") locked = t("Kein Empfänger angeschlossen.", "No receiver connected.");
+    else if (!locked && !live) locked = t("Keine Statusdaten vom Empfänger.", "No status data from the receiver.");
+    else if (!locked && value === null) locked = t("Erst einen Sender einschalten, dann lässt sich das einstellen.", "Switch on a transmitter first, then you can change this.");
+    else if (!locked && spec.id === "noise-cancel" && values["noise-cancel-power"] === "off") locked = t("Erst die Rauschminderung einschalten.", "Switch on noise reduction first.");
+    else if (!locked && spec.id === "safety-track" && values.stereo === "stereo") locked = t("Nur im Mono-Modus verfügbar.", "Only available in mono mode.");
+    else if (!locked && spec.id === "stereo" && values["safety-track"] === "on") locked = t("Erst die Backup-Aufnahme ausschalten.", "Switch off the safety track first.");
     return {
       id: spec.id, group: spec.group, label: spec.label, description: spec.description, options: spec.options,
       switch: spec.options.length === 2 && spec.options[0].value === "off" && spec.options[1].value === "on",
@@ -93,47 +123,47 @@ function checks(kind: string): Check[] {
     ({ id, level, label, value, hint });
   if (kind === "jack") {
     return [
-      c("usb", "ok", "Empfänger (USB)", `Über Klinke · ${JACKS[jackAt].label}`, "Akku, Statuslämpchen und Geräteeinstellungen gibt es nur über USB-C."),
-      c("radio", "inactive", "Funkverbindung", "Nur über USB-C"),
-      c("audioInput", "ok", "Audioeingang", `„Klinke ${JACKS[jackAt].label}“`),
-      c("mute", "ok", "Lautstärke", "100\u00a0% · nicht stumm"),
-      c("defaultInput", "ok", "Standard-Mikrofon", "Ist Standard-Mikrofon"),
-      c("signal", "ok", "Ton kommt an", "Normale Sprechlautstärke · Ø\u00a0−30\u00a0dB"),
+      c("usb", "ok", t("Empfänger (USB)", "Receiver (USB)"), t(`Über Klinke · ${JACKS[jackAt].label}`, `Via jack · ${JACKS[jackAt].label}`), t("Akku, Statuslämpchen und Geräteeinstellungen gibt es nur über USB-C.", "Battery, status lights and device settings are only available over USB-C.")),
+      c("radio", "inactive", t("Funkverbindung", "Radio link"), t("Nur über USB-C", "Only over USB-C")),
+      c("audioInput", "ok", t("Audioeingang", "Audio input"), t(`„Klinke ${JACKS[jackAt].label}“`, `"Jack ${JACKS[jackAt].label}"`)),
+      c("mute", "ok", t("Lautstärke", "Volume"), t("100\u00a0% · nicht stumm", "100\u00a0% · not muted")),
+      c("defaultInput", "ok", t("Standard-Mikrofon", "Default microphone"), t("Ist Standard-Mikrofon", "Is the default microphone")),
+      c("signal", "ok", t("Ton kommt an", "Sound arrives"), t("Normale Sprechlautstärke · Ø\u00a0−30\u00a0dB", "Normal speaking level · avg\u00a0−30\u00a0dB")),
     ];
   }
   if (kind === "off") {
     return [
-      c("usb", "warn", "Empfänger (USB)", "Ausgeschaltet", "Taste am Empfänger kurz gedrückt halten, bis er sucht."),
-      c("radio", "inactive", "Funkverbindung", "Empfänger aus"),
-      c("audioInput", "error", "Audioeingang", "Empfänger ist aus"),
-      c("mute", "inactive", "Lautstärke", "–"),
-      c("defaultInput", "inactive", "Standard-Mikrofon", "–"),
-      c("signal", "inactive", "Ton kommt an", "–"),
+      c("usb", "warn", t("Empfänger (USB)", "Receiver (USB)"), t("Ausgeschaltet", "Switched off"), t("Taste am Empfänger kurz gedrückt halten, bis er sucht.", "Hold the receiver button briefly until it starts searching.")),
+      c("radio", "inactive", t("Funkverbindung", "Radio link"), t("Empfänger aus", "Receiver off")),
+      c("audioInput", "error", t("Audioeingang", "Audio input"), t("Empfänger ist aus", "Receiver is off")),
+      c("mute", "inactive", t("Lautstärke", "Volume"), "–"),
+      c("defaultInput", "inactive", t("Standard-Mikrofon", "Default microphone"), "–"),
+      c("signal", "inactive", t("Ton kommt an", "Sound arrives"), "–"),
     ];
   }
   if (kind === "unplugged") {
     return [
-      c("usb", "error", "Empfänger (USB)", "Nicht angeschlossen", "Empfänger mit einem USB-C-Datenkabel an den PC anschließen."),
-      c("radio", "inactive", "Funkverbindung", "–"),
-      c("audioInput", "inactive", "Audioeingang", "–"),
-      c("mute", "inactive", "Lautstärke", "–"),
-      c("defaultInput", "inactive", "Standard-Mikrofon", "–"),
-      c("signal", "inactive", "Ton kommt an", "–"),
+      c("usb", "error", t("Empfänger (USB)", "Receiver (USB)"), t("Nicht angeschlossen", "Not connected"), t("Empfänger mit einem USB-C-Datenkabel an den PC anschließen.", "Connect the receiver to the PC with a USB-C data cable.")),
+      c("radio", "inactive", t("Funkverbindung", "Radio link"), "–"),
+      c("audioInput", "inactive", t("Audioeingang", "Audio input"), "–"),
+      c("mute", "inactive", t("Lautstärke", "Volume"), "–"),
+      c("defaultInput", "inactive", t("Standard-Mikrofon", "Default microphone"), "–"),
+      c("signal", "inactive", t("Ton kommt an", "Sound arrives"), "–"),
     ];
   }
   return [
-    c("usb", "ok", "Empfänger (USB)", "DJI Mic Mini angeschlossen"),
+    c("usb", "ok", t("Empfänger (USB)", "Receiver (USB)"), t("DJI Mic Mini angeschlossen", "DJI Mic Mini connected")),
     kind === "no-tx"
-      ? c("radio", "warn", "Funkverbindung", "Kein Sender verbunden", "Sender einschalten und Kopplung prüfen.")
+      ? c("radio", "warn", t("Funkverbindung", "Radio link"), t("Kein Sender verbunden", "No transmitter connected"), t("Sender einschalten und Kopplung prüfen.", "Switch on a transmitter and check the pairing."))
       : kind === "no-permission"
-        ? c("radio", "warn", "Funkverbindung", "Keine Berechtigung für Statusdaten", "Einmalig eine udev-Regel einrichten.")
-        : c("radio", "ok", "Funkverbindung", "Beide Sender verbunden"),
-    c("audioInput", "ok", "Audioeingang", "„DJI Mic Mini (Vorschau)“"),
-    c("mute", "ok", "Lautstärke", "100\u00a0% · nicht stumm"),
-    c("defaultInput", "ok", "Standard-Mikrofon", "Ist Standard-Mikrofon"),
+        ? c("radio", "warn", t("Funkverbindung", "Radio link"), t("Keine Berechtigung für Statusdaten", "No permission for status data"), t("Einmalig eine udev-Regel einrichten.", "Set up a udev rule once."))
+        : c("radio", "ok", t("Funkverbindung", "Radio link"), t("Beide Sender verbunden", "Both transmitters connected")),
+    c("audioInput", "ok", t("Audioeingang", "Audio input"), t("„DJI Mic Mini (Vorschau)“", '"DJI Mic Mini (preview)"')),
+    c("mute", "ok", t("Lautstärke", "Volume"), t("100\u00a0% · nicht stumm", "100\u00a0% · not muted")),
+    c("defaultInput", "ok", t("Standard-Mikrofon", "Default microphone"), t("Ist Standard-Mikrofon", "Is the default microphone")),
     kind === "no-tx"
-      ? c("signal", "warn", "Ton kommt an", "Nur Stille", "Es ist kein Sender verbunden.")
-      : c("signal", "ok", "Ton kommt an", "Normale Sprechlautstärke · Ø\u00a0−30\u00a0dB"),
+      ? c("signal", "warn", t("Ton kommt an", "Sound arrives"), t("Nur Stille", "Only silence"), t("Es ist kein Sender verbunden.", "No transmitter is connected."))
+      : c("signal", "ok", t("Ton kommt an", "Sound arrives"), t("Normale Sprechlautstärke · Ø\u00a0−30\u00a0dB", "Normal speaking level · avg\u00a0−30\u00a0dB")),
   ];
 }
 
@@ -141,7 +171,7 @@ function jackSnapshot(): Snapshot {
   const base = snapshot("unplugged");
   const j = JACKS[jackAt];
   const source = {
-    id: 7, nodeName: j.nodeName, description: `Klinke ${j.label}`, usbVendorId: null, usbProductId: null,
+    id: 7, nodeName: j.nodeName, description: t(`Klinke ${j.label}`, `Jack ${j.label}`), usbVendorId: null, usbProductId: null,
     alsaCard: 4, state: "running" as const, muted, volume: 1, channels: 2, captureApps: [], jackPlugged: true,
   };
   const ref = { nodeName: j.nodeName, description: source.description, isDji: true };
@@ -149,14 +179,14 @@ function jackSnapshot(): Snapshot {
     ...base,
     connection: "jack",
     jack: { nodeName: j.nodeName, label: j.label, options: JACKS },
-    verdict: { level: "ok", title: "Einsatzbereit", detail: `Über Klinke (${j.label}) · Ton ohne Gerätedaten` },
+    verdict: { level: "ok", title: t("Einsatzbereit", "Ready"), detail: t(`Über Klinke (${j.label}) · Ton ohne Gerätedaten`, `Via jack (${j.label}) · sound without device data`) },
     checks: checks("jack"),
     audio: {
       ...base.audio,
       source,
       defaultInput: ref,
       inputs: [ref],
-      signal: { status: "present", peakDbfs: -14, loudnessDbfs: -30, loudness: "Normale Sprechlautstärke", silentForMs: null, clippedRecently: false },
+      signal: { status: "present", peakDbfs: -14, loudnessDbfs: -30, loudness: t("Normale Sprechlautstärke", "Normal speaking level"), silentForMs: null, clippedRecently: false },
     },
     meter: { kind: "running", nodeName: j.nodeName, channels: 2, rate: 48000 },
   };
@@ -166,7 +196,7 @@ function snapshot(kind: string): Snapshot {
   if (kind === "jack") return jackSnapshot();
   if (Date.now() < restartUntil) {
     const s = snapshotOf(kind);
-    return { ...s, restarting: true, verdict: { level: "pending", title: "Startet neu …", detail: "Der Empfänger startet neu – das Mikrofon verbindet sich gleich wieder." } };
+    return { ...s, restarting: true, verdict: { level: "pending", title: t("Startet neu …", "Restarting …"), detail: t("Der Empfänger startet neu – das Mikrofon verbindet sich gleich wieder.", "The receiver is restarting – the microphone will reconnect shortly.") } };
   }
   return snapshotOf(kind);
 }
@@ -180,22 +210,22 @@ function snapshotOf(kind: string): Snapshot {
     firmware: kind === "no-tx" ? null : "02.03.17.00",
     battery: kind === "no-tx" || kind === "no-permission" || kind === "off"
       ? null
-      : { gauge, bars: 7 - gauge, label: gauge <= 2 ? "hoch" : "mittel", charging: kind === "charging" && unit === 1, low: false, critical: false },
+      : { gauge, bars: 7 - gauge, label: gauge <= 2 ? t("hoch", "high") : t("mittel", "medium"), charging: kind === "charging" && unit === 1, low: false, critical: false },
     charging: kind === "charging" && unit === 1 ? true : null,
     radioLevel: kind === "no-tx" ? null : 0x30,
   });
   const verdict =
     kind === "unplugged"
-      ? { level: "error" as const, title: "Nicht verbunden", detail: "Kein DJI-Empfänger am USB gefunden." }
+      ? { level: "error" as const, title: t("Nicht verbunden", "Not connected"), detail: t("Kein DJI-Empfänger am USB gefunden.", "No DJI receiver found on USB.") }
       : kind === "off"
-        ? { level: "error" as const, title: "Empfänger ist aus", detail: "Taste am Empfänger kurz gedrückt halten, bis er sucht." }
+        ? { level: "error" as const, title: t("Empfänger ist aus", "Receiver is off"), detail: t("Taste am Empfänger kurz gedrückt halten, bis er sucht.", "Hold the receiver button briefly until it starts searching.") }
       : kind === "no-tx"
-        ? { level: "warn" as const, title: "Verbunden – kein Sender aktiv", detail: "Der Empfänger ist bereit, aber kein Sender ist eingeschaltet." }
-        : { level: "ok" as const, title: "Einsatzbereit", detail: "DJI Mic Mini · Beide Sender verbunden · Ton kommt an" };
+        ? { level: "warn" as const, title: t("Verbunden – kein Sender aktiv", "Connected – no transmitter active"), detail: t("Der Empfänger ist bereit, aber kein Sender ist eingeschaltet.", "The receiver is ready, but no transmitter is switched on.") }
+        : { level: "ok" as const, title: t("Einsatzbereit", "Ready"), detail: t("DJI Mic Mini · Beide Sender verbunden · Ton kommt an", "DJI Mic Mini · Both transmitters connected · Sound arrives") };
   const present = kind !== "unplugged" && kind !== "off";
   return {
     simulated: true,
-    demoLabel: "Browser-Vorschau",
+    demoLabel: t("Browser-Vorschau", "Browser preview"),
     connection: kind === "unplugged" ? "none" : "usb",
     restarting: false,
     jack: null,
@@ -223,19 +253,19 @@ function snapshotOf(kind: string): Snapshot {
       service: { kind: "available" },
       source: present
         ? {
-            id: 1, nodeName: NODE, description: "DJI Mic Mini (Vorschau)", usbVendorId: 0x2ca3, usbProductId: 0x4011,
+            id: 1, nodeName: NODE, description: t("DJI Mic Mini (Vorschau)", "DJI Mic Mini (preview)"), usbVendorId: 0x2ca3, usbProductId: 0x4011,
             alsaCard: 5, state: "running", muted: muted || kind === "muted", volume: 1, channels: 2, captureApps: ["Firefox"],
             jackPlugged: null,
           }
         : null,
-      defaultInput: present ? { nodeName: NODE, description: "DJI Mic Mini (Vorschau)", isDji: true } : null,
+      defaultInput: present ? { nodeName: NODE, description: t("DJI Mic Mini (Vorschau)", "DJI Mic Mini (preview)"), isDji: true } : null,
       defaultConfigured: true,
-      inputs: present ? [{ nodeName: NODE, description: "DJI Mic Mini (Vorschau)", isDji: true }] : [],
+      inputs: present ? [{ nodeName: NODE, description: t("DJI Mic Mini (Vorschau)", "DJI Mic Mini (preview)"), isDji: true }] : [],
       signal: {
         status: !present ? "unknown" : kind === "no-tx" ? "silent" : "present",
         peakDbfs: present ? -14 : null,
         loudnessDbfs: present ? -30 : null,
-        loudness: present ? "Normale Sprechlautstärke" : null,
+        loudness: present ? t("Normale Sprechlautstärke", "Normal speaking level") : null,
         silentForMs: null,
         clippedRecently: false,
       },
@@ -272,7 +302,7 @@ export function previewBackend(): Backend {
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach((l) => l());
   const label = (id: string, v: string | undefined) =>
-    SPECS.find((s) => s.id === id)?.options.find((o) => o.value === v)?.label ?? v ?? null;
+    specs().find((s) => s.id === id)?.options.find((o) => o.value === v)?.label ?? v ?? null;
   return {
     initial: async () => snapshot(kind()),
     onSnapshot: async (cb) => {
@@ -313,9 +343,9 @@ export function previewBackend(): Backend {
       if (pending) return;
       const entry: WriteLogEntry = {
         request: log.length + 1, unixMs: Date.now(), setting: id,
-        label: SPECS.find((s) => s.id === id)?.label ?? id, from: label(id, values[id]), to: label(id, value) ?? value,
-        phase: { kind: "sent" }, summary: "Gesendet, wartet auf Bestätigung …", ok: null, seq: log.length + 1,
-        packet: "55 16 04 fc 02 5a … (Vorschau)",
+        label: specs().find((s) => s.id === id)?.label ?? id, from: label(id, values[id]), to: label(id, value) ?? value,
+        phase: { kind: "sent" }, summary: t("Gesendet, wartet auf Bestätigung …", "Sent, waiting for confirmation …"), ok: null, seq: log.length + 1,
+        packet: t("55 16 04 fc 02 5a … (Vorschau)", "55 16 04 fc 02 5a … (preview)"),
       };
       pending = { id, value };
       log.unshift(entry);
@@ -323,13 +353,27 @@ export function previewBackend(): Backend {
       window.setTimeout(() => {
         values[id] = value;
         pending = null;
-        log[log.indexOf(entry)] = { ...entry, phase: { kind: "confirmed" }, summary: "Übernommen und zurückgelesen", ok: true };
+        log[log.indexOf(entry)] = { ...entry, phase: { kind: "confirmed" }, summary: t("Übernommen und zurückgelesen", "Applied and read back"), ok: true };
         changed();
       }, 700);
     },
     appSettings: async () => appSettings,
     setAppSetting: async (setting, on) => {
       appSettings = { ...appSettings, [setting]: on };
+      return appSettings;
+    },
+    // `?setup` shows the first-run card with every step open.
+    setupSteps: async () => setupOpen,
+    runSetup: async (step) => {
+      await new Promise((r) => setTimeout(r, 600));
+      setupOpen = setupOpen.filter((s) => s !== step);
+      return setupOpen;
+    },
+    setDefaultInput: async () => {},
+    setLanguage: async (language) => {
+      i18n.lang = language;
+      appSettings = { ...appSettings, language };
+      changed();
       return appSettings;
     },
     onAppSettings: async () => () => {},

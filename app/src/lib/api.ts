@@ -1,4 +1,5 @@
-import type { AppSettingName, AppSettings, DeviceImages, LevelFrame, Snapshot } from "./types";
+import type { AppSettingName, AppSettings, DeviceImages, LevelFrame, SetupStep, Snapshot } from "./types";
+import { t } from "./i18n.svelte";
 
 export interface Backend {
   initial(): Promise<Snapshot>;
@@ -21,6 +22,14 @@ export interface Backend {
   setJackInput(nodeName: string): Promise<void>;
   appSettings(): Promise<AppSettings>;
   setAppSetting(setting: AppSettingName, on: boolean): Promise<AppSettings>;
+  /** Switch the language of the whole app (window, panel menu, applet). */
+  setLanguage(language: "de" | "en"): Promise<AppSettings>;
+  /** First-run steps that are still open. */
+  setupSteps(): Promise<SetupStep[]>;
+  /** Runs one (may ask for a password); the steps still open afterwards. */
+  runSetup(step: SetupStep): Promise<SetupStep[]>;
+  /** Makes the DJI input Linux's default microphone. */
+  setDefaultInput(): Promise<void>;
   /** Changes made elsewhere, e.g. in the panel menu. */
   onAppSettings(callback: (s: AppSettings) => void): Promise<() => void>;
   /** Page asked for on the command line (`--page=device`). */
@@ -54,6 +63,10 @@ async function tauriBackend(): Promise<Backend> {
     restartReceiver: () => invoke("restart_receiver"),
     appSettings: () => invoke<AppSettings>("get_app_settings"),
     setAppSetting: (setting, on) => invoke<AppSettings>("set_app_setting", { setting, on }),
+    setLanguage: (language) => invoke<AppSettings>("set_language", { language }),
+    setupSteps: () => invoke<SetupStep[]>("setup_steps"),
+    runSetup: (step) => invoke<SetupStep[]>("run_setup", { step }),
+    setDefaultInput: () => invoke("set_default_input"),
     onAppSettings: (cb) => listen<AppSettings>("micdeck:app-settings", (e) => cb(e.payload)),
     startPage: () => invoke<string | null>("start_page"),
     deviceImages: () => invoke<DeviceImages>("device_images"),
@@ -70,5 +83,5 @@ export async function connect(): Promise<Backend> {
     const { previewBackend } = await import("./preview");
     return previewBackend();
   }
-  throw new Error("MicDeck läuft nur als Desktop-App.");
+  throw new Error(t("MicDeck läuft nur als Desktop-App.", "MicDeck only runs as a desktop app."));
 }

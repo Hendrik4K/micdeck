@@ -4,6 +4,7 @@
 
 <script lang="ts">
   import type { CheckLevel } from "./types";
+  import { t } from "./i18n.svelte";
 
   let {
     page,
@@ -20,14 +21,14 @@
   } = $props();
 
   // MicDeck itself is the main view; the others open to its right like a submenu.
-  const items: { id: Page; label: string; icon: string }[] = [
-    { id: "device", label: "Einstellungen", icon: "M5 7h9M18 7h1M5 17h3M12 17h7M16 4.5v5M10 14.5v5" },
-    { id: "diagnose", label: "Diagnose", icon: "M3 12h4l2.5-6 4 12 2.5-6H21" },
+  const items: { id: Page; label: string; icon: string }[] = $derived([
+    { id: "device", label: t("Einstellungen", "Settings"), icon: "M5 7h9M18 7h1M5 17h3M12 17h7M16 4.5v5M10 14.5v5" },
+    { id: "diagnose", label: t("Diagnose", "Diagnostics"), icon: "M3 12h4l2.5-6 4 12 2.5-6H21" },
     { id: "app", label: "App", icon: "M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM12 3v2.2M12 18.8V21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M3 12h2.2M18.8 12H21M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6" },
-  ];
+  ]);
 </script>
 
-<nav aria-label="Seiten">
+<nav aria-label={t("Seiten", "Pages")}>
   <button class="main" class:muted class:active={page === "overview"} aria-current={page === "overview" ? "page" : undefined} onclick={() => onselect("overview")}>
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <rect x="8.5" y="2.5" width="7" height="12.5" rx="3.5" />
@@ -42,7 +43,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={item.icon} /></svg>
         <span>{item.label}</span>
         {#if item.id === "diagnose" && (diagnose === "warn" || diagnose === "error")}
-          <i class="badge {diagnose}" title="Es gibt Hinweise"></i>
+          <i class="badge {diagnose}" title={t("Es gibt Hinweise", "There are warnings")}></i>
         {/if}
       </button>
     {/each}

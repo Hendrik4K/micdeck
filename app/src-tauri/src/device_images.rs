@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
+use micdeck_core::lang::tr;
 use serde::Serialize;
 
 /// Larger files are skipped; a picture for the window needs far less.
@@ -119,10 +120,10 @@ fn forget_leds(dir: &Path, device: &str) {
 pub fn save(device: &str, bytes: &[u8]) -> Result<DeviceImages, String> {
     check_device(device)?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("Das Bild ist größer als 10 MB.".into());
+        return Err(tr("Das Bild ist größer als 10 MB.", "The picture is larger than 10 MB.").into());
     }
-    let ext = sniff(bytes).ok_or("Bitte ein PNG-, WebP- oder JPEG-Bild wählen.")?;
-    let dir = devices_dir().ok_or("Kein Konfigurationsordner gefunden.")?;
+    let ext = sniff(bytes).ok_or(tr("Bitte ein PNG-, WebP- oder JPEG-Bild wählen.", "Please pick a PNG, WebP or JPEG picture."))?;
+    let dir = devices_dir().ok_or(tr("Kein Konfigurationsordner gefunden.", "No config folder found."))?;
     save_in(&dir, device, ext, bytes)?;
     Ok(load_all())
 }

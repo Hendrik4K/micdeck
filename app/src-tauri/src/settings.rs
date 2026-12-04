@@ -7,9 +7,10 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
+use micdeck_core::lang::{self, Lang};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     /// Taking transmitter 1 out of its charging case starts dictation in the
@@ -21,12 +22,8 @@ pub struct Settings {
     pub dock_mute: bool,
     /// The jack input (`node.name`) last picked with a click on „Klinke“.
     pub jack_input: Option<String>,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self { dock_dictation: false, dock_mute: false, jack_input: None }
-    }
+    /// The language picked with the flags; `None` follows the system.
+    pub language: Option<Lang>,
 }
 
 /// One of MicDeck's own settings, as the window and the panel menu name it.
@@ -46,6 +43,7 @@ pub struct AppSettingsView {
     pub dock_mute: bool,
     pub autostart: bool,
     pub autostart_available: bool,
+    pub language: Lang,
 }
 
 impl Settings {
@@ -55,7 +53,13 @@ impl Settings {
             dock_mute: self.dock_mute,
             autostart: autostart_enabled(),
             autostart_available: AUTOSTART_AVAILABLE,
+            language: self.effective_language(),
         }
+    }
+
+    /// The language MicDeck speaks: the user's pick, else the system's.
+    pub fn effective_language(&self) -> Lang {
+        self.language.unwrap_or_else(lang::from_system)
     }
 
     /// Sets `setting` (not autostart, which is a file of its own).
@@ -119,7 +123,7 @@ pub fn autostart_enabled() -> bool {
 }
 
 /// Quote a path for the `Exec` key of a desktop entry.
-fn desktop_quote(path: &str) -> String {
+pub(crate) fn desktop_quote(path: &str) -> String {
     let mut out = String::from("\"");
     for c in path.chars() {
         if matches!(c, '"' | '`' | '$' | '\\') {
@@ -140,12 +144,17 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
             other => other,
         };
     }
-    let exe = std::env::current_exe()?;
+    // The AppImage file itself, not its temporary mount point.
+    let exe = crate::setup::launcher()?;
+    let comment = lang::tr(
+        "Zeigt, ob das DJI Mic Mini verbunden ist und Ton liefert",
+        "Shows whether the DJI Mic Mini is connected and delivering sound",
+    );
     let entry = format!(
         "[Desktop Entry]\n\
          Type=Application\n\
          Name=MicDeck\n\
-         Comment=Zeigt, ob das DJI Mic Mini verbunden ist und Ton liefert\n\
+         Comment={comment}\n\
          Exec={} --hidden\n\
          Icon=micdeck\n\
          Terminal=false\n\

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n.svelte";
   // The button names what a click does, not the current state: "Muten" in
   // red while the microphone is live, "Mikrofon an" in green while muted.
   let { muted, onclick }: { muted: boolean; onclick: () => void } = $props();
@@ -8,14 +9,14 @@
   class="mute"
   class:unmute={muted}
   {onclick}
-  title={muted ? "Stummschaltung aufheben" : "Stummschalten – auch am Empfänger selbst"}
+  title={muted ? t("Stummschaltung aufheben", "Unmute") : t("Stummschalten – auch am Empfänger selbst", "Mute – on the receiver itself too")}
 >
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <rect x="8.5" y="3" width="7" height="11.5" rx="3.5" />
     <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
     {#if !muted}<path d="M3.5 3.5l17 17" />{/if}
   </svg>
-  <span>{muted ? "Mikrofon an" : "Muten"}</span>
+  <span>{muted ? t("Mikrofon an", "Mic on") : t("Muten", "Mute")}</span>
 </button>
 
 <style>

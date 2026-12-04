@@ -53,6 +53,8 @@ pub struct PanelState {
     pub dock_mute: bool,
     pub autostart: bool,
     pub simulated: bool,
+    /// "de" or "en": the applet speaks the app's language.
+    pub lang: String,
 }
 
 static CONN: OnceLock<Connection> = OnceLock::new();

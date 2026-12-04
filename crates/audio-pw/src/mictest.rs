@@ -12,6 +12,7 @@ use std::io::Cursor;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use micdeck_core::lang::tr;
 use micdeck_core::level::to_dbfs;
 use micdeck_core::voice::VoiceDetector;
 use micdeck_core::{AudioEvent, MicTestState};
@@ -137,7 +138,7 @@ fn format_pod(rate: u32, channels: u32) -> Result<Vec<u8>, String> {
     };
     PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(object))
         .map(|(c, _)| c.into_inner())
-        .map_err(|e| format!("Format konnte nicht beschrieben werden ({e:?})"))
+        .map_err(|e| tr(format!("Format konnte nicht beschrieben werden ({e:?})"), format!("Could not describe the format ({e:?})")))
 }
 
 impl MicSession {
@@ -155,7 +156,7 @@ impl MicSession {
             "stream.dont-remix" => "true",
         };
         let stream = StreamRc::new(core.clone(), "micdeck-mictest", props)
-            .map_err(|e| format!("Aufnahme konnte nicht erstellt werden ({e})"))?;
+            .map_err(|e| tr(format!("Aufnahme konnte nicht erstellt werden ({e})"), format!("Could not create the recording ({e})")))?;
         let capture = Rc::new(RefCell::new(Capture { window_max_db: f32::NEG_INFINITY, ..Default::default() }));
         let listener = stream
             .add_local_listener_with_user_data(capture.clone())
@@ -215,12 +216,12 @@ impl MicSession {
                 }
             })
             .register()
-            .map_err(|e| format!("Aufnahme konnte nicht eingerichtet werden ({e})"))?;
+            .map_err(|e| tr(format!("Aufnahme konnte nicht eingerichtet werden ({e})"), format!("Could not set up the recording ({e})")))?;
         let bytes = format_pod(0, 0)?;
-        let pod = Pod::from_bytes(&bytes).ok_or("Ungültige Formatbeschreibung")?;
+        let pod = Pod::from_bytes(&bytes).ok_or_else(|| tr("Ungültige Formatbeschreibung", "Invalid format description"))?;
         stream
             .connect(Direction::Input, None, StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS, &mut [pod])
-            .map_err(|e| format!("Aufnahme konnte nicht verbunden werden ({e})"))?;
+            .map_err(|e| tr(format!("Aufnahme konnte nicht verbunden werden ({e})"), format!("Could not connect the recording ({e})")))?;
         sink(AudioEvent::MicTest(MicTestState::Listening { first: true }));
         Ok(Self {
             stream,
@@ -240,7 +241,7 @@ impl MicSession {
         }
         let no_audio = self.capture.borrow().rate == 0;
         if no_audio && self.started.elapsed() > CAPTURE_TIMEOUT {
-            return self.end(Some("Vom Mikrofon kam kein Ton an".into()));
+            return self.end(Some(tr("Vom Mikrofon kam kein Ton an", "No sound came from the microphone").into()));
         }
         let next = match self.phase.take() {
             Some(Phase::Listening { since, first }) => {
@@ -252,7 +253,10 @@ impl MicSession {
                     Phase::Recording
                 } else if since.elapsed() > if first { FIRST_LISTEN_TIMEOUT } else { LISTEN_TIMEOUT } {
                     drop(c);
-                    let hint = first.then(|| "Nichts gehört – ist das Mikrofon stumm oder zu leise?".to_string());
+                    let hint = first.then(|| {
+                        tr("Nichts gehört – ist das Mikrofon stumm oder zu leise?", "Heard nothing – is the microphone muted or too quiet?")
+                            .to_string()
+                    });
                     return self.end(hint);
                 } else {
                     Phase::Listening { since, first }
@@ -368,7 +372,7 @@ fn play(core: &pw::core::CoreRc, samples: Vec<f32>, rate: u32, channels: u32) ->
         "node.name" => "micdeck-mictest-playback",
     };
     let stream = StreamRc::new(core.clone(), "micdeck-mictest-playback", props)
-        .map_err(|e| format!("Wiedergabe konnte nicht erstellt werden ({e})"))?;
+        .map_err(|e| tr(format!("Wiedergabe konnte nicht erstellt werden ({e})"), format!("Could not create the playback ({e})")))?;
     let gain = Rc::new(Cell::new(1.0));
     let done = Rc::new(Cell::new(false));
     let data = PlayData { samples, channels: channels.max(1) as usize, pos: 0, gain: gain.clone(), done: done.clone() };
@@ -398,12 +402,12 @@ fn play(core: &pw::core::CoreRc, samples: Vec<f32>, rate: u32, channels: u32) ->
             }
         })
         .register()
-        .map_err(|e| format!("Wiedergabe konnte nicht eingerichtet werden ({e})"))?;
+        .map_err(|e| tr(format!("Wiedergabe konnte nicht eingerichtet werden ({e})"), format!("Could not set up the playback ({e})")))?;
     let bytes = format_pod(rate, channels)?;
-    let pod = Pod::from_bytes(&bytes).ok_or("Ungültige Formatbeschreibung")?;
+    let pod = Pod::from_bytes(&bytes).ok_or_else(|| tr("Ungültige Formatbeschreibung", "Invalid format description"))?;
     stream
         .connect(Direction::Output, None, StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS, &mut [pod])
-        .map_err(|e| format!("Wiedergabe konnte nicht verbunden werden ({e})"))?;
+        .map_err(|e| tr(format!("Wiedergabe konnte nicht verbunden werden ({e})"), format!("Could not connect the playback ({e})")))?;
     Ok(Playback {
         stream,
         _listener: listener,

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Check } from "./types";
+  import { t } from "./i18n.svelte";
 
   let { checks }: { checks: Check[] } = $props();
   /** Two columns, filled top to bottom. */
@@ -7,7 +8,7 @@
 </script>
 
 <section class="card">
-  <h3 class="label-caps">Prüfungen</h3>
+  <h3 class="label-caps">{t("Prüfungen", "Checks")}</h3>
   <ul style:grid-template-rows="repeat({rows}, auto)">
     {#each checks as check, i (check.id)}
       <li class="level-{check.level}" class:column-top={i === rows}>

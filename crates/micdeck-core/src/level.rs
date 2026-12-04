@@ -1,6 +1,7 @@
 //! Level math for the live meter: peak and RMS in dBFS, clipping and digital
 //! silence, computed from interleaved `f32` samples (full scale = 1.0).
 
+use crate::lang::tr;
 use crate::model::LevelFrame;
 
 /// Lowest level reported; anything quieter (including true silence) reads as this.
@@ -158,12 +159,12 @@ impl LoudnessClass {
     pub fn label(self) -> &'static str {
         match self {
             // Room noise, nobody speaking; true digital silence is reported separately.
-            Self::Silence => "Ruhig",
-            Self::VeryQuiet => "Flüsterleise",
-            Self::Quiet => "Leise",
-            Self::Speech => "Normale Sprechlautstärke",
-            Self::Loud => "Laut",
-            Self::VeryLoud => "Sehr laut",
+            Self::Silence => tr("Ruhig", "Calm"),
+            Self::VeryQuiet => tr("Flüsterleise", "Whisper quiet"),
+            Self::Quiet => tr("Leise", "Quiet"),
+            Self::Speech => tr("Normale Sprechlautstärke", "Normal speaking volume"),
+            Self::Loud => tr("Laut", "Loud"),
+            Self::VeryLoud => tr("Sehr laut", "Very loud"),
         }
     }
 }

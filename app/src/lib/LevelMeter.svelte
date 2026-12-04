@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { FLOOR_DBFS, type LevelFrame, type MeterState, type SignalView } from "./types";
+  import { t } from "./i18n.svelte";
 
   let {
     frame,
@@ -87,21 +88,22 @@
     db === undefined || db <= MIN_DB ? "−∞" : db.toFixed(1).replace("-", "−");
   const signed = (db: number) => (db < 0 ? `−${-db}` : `${db}`);
   /** Short enough to sit at the start of the bars, left of the −48 mark. */
-  const SHORT: Record<string, string> = { "Normale Sprechlautstärke": "Normal" };
+  /** "Normale Sprechlautstärke" (or its English counterpart) becomes "Normal". */
+  const short = (label: string) => (/^normal/i.test(label) ? "Normal" : label);
   const loudness = $derived.by(() => {
-    if (signal.status === "present") return signal.loudness ? (SHORT[signal.loudness] ?? signal.loudness) : null;
-    if (signal.status === "silent") return "Stille";
+    if (signal.status === "present") return signal.loudness ? short(signal.loudness) : null;
+    if (signal.status === "silent") return t("Stille", "Silence");
     return null;
   });
 
   const overlay = $derived.by(() => {
     switch (meter.kind) {
       case "off":
-        return "Pegelmessung aus – wartet auf den DJI-Audioeingang";
+        return t("Pegelmessung aus – wartet auf den DJI-Audioeingang", "Level meter off – waiting for the DJI audio input");
       case "starting":
-        return "Messung startet …";
+        return t("Messung startet …", "Meter starting …");
       case "failed":
-        return `Messung fehlgeschlagen: ${meter.message}`;
+        return t(`Messung fehlgeschlagen: ${meter.message}`, `Metering failed: ${meter.message}`);
       default:
         return null;
     }
@@ -112,16 +114,16 @@
   <header class="card-head">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h1.5M6.5 8.5v7M10 5v14M13.5 8v8M17 10v4M20.5 12H21" /></svg>
     <div class="grow">
-      <h2>Audio-Monitor</h2>
-      <p>{source ? `${source} – Live-Pegel` : "Live-Pegel des DJI-Eingangs"}</p>
+      <h2>{t("Audio-Monitor", "Audio monitor")}</h2>
+      <p>{source ? `${source} – ${t("Live-Pegel", "live level")}` : t("Live-Pegel des DJI-Eingangs", "Live level of the DJI input")}</p>
     </div>
     <div class="flags">
       {#if recording.length}
-        <span class="rec" title="Diese Programme nehmen gerade vom DJI-Mikrofon auf">
-          <i></i>{recording.join(", ")} nimmt auf
+        <span class="rec" title={t("Diese Programme nehmen gerade vom DJI-Mikrofon auf", "These programs are recording from the DJI mic right now")}>
+          <i></i>{recording.join(", ")} {t("nimmt auf", recording.length > 1 ? "are recording" : "is recording")}
         </span>
       {/if}
-      {#if frame?.simulated}<span class="sim">Simuliert</span>{/if}
+      {#if frame?.simulated}<span class="sim">{t("Simuliert", "Simulated")}</span>{/if}
     </div>
   </header>
 
@@ -129,8 +131,8 @@
     <div class="rows" class:idle={!running}>
       {#each Array.from({ length: channels }, (_, i) => i) as c (c)}
         <div class="row">
-          <span class="name">{labels[c] ?? `Kanal ${c + 1}`}</span>
-          <div class="track" title="Spitzenpegel, gemessen am PC">
+          <span class="name">{labels[c] ?? `${t("Kanal", "Channel")} ${c + 1}`}</span>
+          <div class="track" title={t("Spitzenpegel, gemessen am PC", "Peak level, measured on the PC")}>
             <div
               class="fill"
               style:clip-path="inset(0 {(1 - fraction(shown[c] ?? FLOOR_DBFS)) * 100}% 0 0 round 999px)"
@@ -148,14 +150,14 @@
       <div class="side">{@render side()}</div>
     {/if}
     <!-- Below the bars: how loud on the left, the scale, the average on the right. -->
-    <div class="row scale-row" title="Gleitender Mittelwert der letzten Sekunden">
+    <div class="row scale-row" title={t("Gleitender Mittelwert der letzten Sekunden", "Moving average of the last few seconds")}>
       <span></span>
       <div class="scale" aria-hidden="true">
         {#if loudness}
           <span class="loud" class:warn={signal.status === "silent"}>{loudness}</span>
         {/if}
-        {#each TICKS as t (t)}
-          <span class="tick" style:left="{fraction(t) * 100}%">{t === 0 ? "0" : String(t).replace("-", "−")}</span>
+        {#each TICKS as tk (tk)}
+          <span class="tick" style:left="{fraction(tk) * 100}%">{tk === 0 ? "0" : String(tk).replace("-", "−")}</span>
         {/each}
       </div>
       <span class="avg num">
@@ -166,9 +168,9 @@
 
   {#if onTest}
     <footer>
-      <button class="btn test" disabled={!testable} onclick={onTest} title="Sprechen, anhören, nachjustieren">
+      <button class="btn test" disabled={!testable} onclick={onTest} title={t("Sprechen, anhören, nachjustieren", "Speak, listen, fine-tune")}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><circle class="dot" cx="8" cy="8" r="2.6" /></svg>
-        Mikrofon testen
+        {t("Mikrofon testen", "Test microphone")}
       </button>
     </footer>
   {/if}

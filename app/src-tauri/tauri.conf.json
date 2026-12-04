@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MicDeck",
-  "version": "0.1.39",
+  "version": "0.1.40",
   "identifier": "local.micdeck",
   "build": {
     "frontendDist": "../dist",
@@ -35,7 +35,7 @@
       "appimage"
     ],
     "category": "Utility",
-    "shortDescription": "Zeigt, ob dein DJI Mic Mini verbunden ist und Ton ankommt.",
+    "shortDescription": "Shows whether your DJI Mic Mini is connected and sound comes through.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -55,9 +55,26 @@
         },
         "postInstallScript": "../../packaging/rpm-post.sh",
         "postRemoveScript": "../../packaging/rpm-post.sh"
+      },
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libpipewire-0.3-0"
+        ],
+        "files": {
+          "/usr/lib/udev/rules.d/70-micdeck.rules": "../../packaging/70-micdeck.rules",
+          "/usr/share/cinnamon/applets/micdeck@hendrik4k": "../../packaging/cinnamon/micdeck@hendrik4k"
+        },
+        "postInstallScript": "../../packaging/rpm-post.sh",
+        "postRemoveScript": "../../packaging/rpm-post.sh"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
       }
     },
     "license": "MIT OR Apache-2.0",
-    "licenseFile": "../../LICENSE-MIT"
+    "licenseFile": "../../LICENSE-MIT",
+    "longDescription": "MicDeck is a companion app for the DJI Mic Mini on Linux: readiness at a glance, level meter, mute, receiver and transmitter settings, battery and a panel icon. Runs locally, no accounts, no cloud."
   }
 }

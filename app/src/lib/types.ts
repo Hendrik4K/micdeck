@@ -183,6 +183,7 @@ export interface AppSettings {
   dockMute: boolean;
   autostart: boolean;
   autostartAvailable: boolean;
+  language: "de" | "en";
 }
 
 export type AppSettingName = "dockDictation" | "dockMute" | "autostart";
@@ -250,3 +251,6 @@ export interface LevelFrame {
 
 /** Lowest level the backend reports (crates/micdeck-core/src/level.rs). */
 export const FLOOR_DBFS = -120;
+
+/** First-run steps the backend can still do (see app/src-tauri/src/setup.rs). */
+export type SetupStep = "usbRule" | "panelApplet" | "startMenu";

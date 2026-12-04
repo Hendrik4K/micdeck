@@ -24,12 +24,12 @@ fn main() {
             eprintln!("Kein Empfänger mit Statusdaten (angeschlossen? MicDeck beendet?)");
             std::process::exit(1);
         }
-        if let Ok(UsbEvent::Telemetry { key, status }) = events.recv_timeout(Duration::from_millis(200)) {
-            if let Some(v) = status.settings.get("plug-free") {
-                let tx = status.tx.iter().flatten().count();
-                println!("Empfänger {key}: plug-free = {v}, Sender verbunden: {tx}");
-                break (key, v.clone());
-            }
+        if let Ok(UsbEvent::Telemetry { key, status }) = events.recv_timeout(Duration::from_millis(200))
+            && let Some(v) = status.settings.get("plug-free")
+        {
+            let tx = status.tx.iter().flatten().count();
+            println!("Empfänger {key}: plug-free = {v}, Sender verbunden: {tx}");
+            break (key, v.clone());
         }
     };
     let value = std::env::args().nth(1).unwrap_or(current);

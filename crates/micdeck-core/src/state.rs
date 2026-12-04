@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use dji_protocol::DeviceStatus;
 
+use crate::lang::tr;
 use crate::level::Loudness;
 
 use crate::model::{
@@ -36,6 +37,8 @@ pub(crate) const WRITE_KEEP_MS: u64 = 30 * 60 * 1_000;
 
 /// One observation from an adapter or the UI.
 #[derive(Debug, Clone, PartialEq)]
+// A few inputs a second; boxing the USB event would buy nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum Input {
     Usb(UsbEvent),
     Audio(AudioEvent),
@@ -210,12 +213,12 @@ impl State {
                 }
                 entry.usb = usb;
                 if !is_open {
-                    self.abandon_writes(&key, "Verbindung zum Empfänger unterbrochen");
+                    self.abandon_writes(&key, tr("Verbindung zum Empfänger unterbrochen", "Connection to the receiver lost"));
                 }
             }
             UsbEvent::Removed { key } => {
                 self.receivers.remove(&key);
-                self.abandon_writes(&key, "Empfänger abgezogen");
+                self.abandon_writes(&key, tr("Empfänger abgezogen", "Receiver unplugged"));
             }
             UsbEvent::Telemetry { key, status } => {
                 if let Some(entry) = self.receivers.get_mut(&key) {
@@ -333,9 +336,9 @@ impl State {
     /// Where to send a restart: the primary receiver's key and the value its
     /// plug-free speaker setting has right now (written back unchanged).
     pub fn restart_target(&self, now_ms: u64) -> Result<(String, String), String> {
-        let p = self.primary().ok_or("Kein Empfänger am USB.")?;
-        let status = p.live_status(now_ms).ok_or("Der Empfänger sendet gerade keine Statusdaten.")?;
-        let value = status.settings.get("plug-free").ok_or("Diese Firmware meldet den nötigen Wert nicht.")?;
+        let p = self.primary().ok_or(tr("Kein Empfänger am USB.", "No receiver on USB."))?;
+        let status = p.live_status(now_ms).ok_or(tr("Der Empfänger sendet gerade keine Statusdaten.", "The receiver isn't sending status data right now."))?;
+        let value = status.settings.get("plug-free").ok_or(tr("Diese Firmware meldet den nötigen Wert nicht.", "This firmware doesn't report the required value."))?;
         Ok((p.usb.key.clone(), value.clone()))
     }
 

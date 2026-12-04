@@ -5,6 +5,7 @@
   import { fade } from "svelte/transition";
   import { anyPending, byId, errorFor } from "./settings";
   import UsbLock from "./UsbLock.svelte";
+  import { t } from "./i18n.svelte";
 
   let {
     settings,
@@ -51,7 +52,7 @@
     <path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z" />
     <path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z" />
   </svg>
-  <div class="grow"><h2>Einstellungen</h2></div>
+  <div class="grow"><h2>{t("Einstellungen", "Settings")}</h2></div>
 </header>
 
 {#if common && !usbOnly}
@@ -92,7 +93,7 @@
         {#if nlError}<span class="err">{nlError}</span>{/if}
       </div>
     {:else}
-      <button class="nc wake" disabled={!canWake} onclick={wake} title={canWake ? "Schaltet die Rauschminderung ein" : undefined}>
+      <button class="nc wake" disabled={!canWake} onclick={wake} title={canWake ? t("Schaltet die Rauschminderung ein", "Turns noise reduction on") : undefined}>
         <span class="label">{level.label}</span>
         {#if common === null && level.locked}<span class="why">{level.locked}</span>{/if}
       </button>
@@ -103,12 +104,12 @@
 
 <footer>
   {#if ontest}
-    <button class="test" disabled={!testable} onclick={ontest} title="Sprechen, anhören, nachjustieren">
+    <button class="test" disabled={!testable} onclick={ontest} title={t("Sprechen, anhören, nachjustieren", "Speak, listen, fine-tune")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><circle class="dot" cx="8" cy="8" r="2.6" /></svg>
-      Mikrofon testen
+      {t("Mikrofon testen", "Test microphone")}
     </button>
   {/if}
-  <button class="link more" onclick={onmore}>Mehr Einstellungen ›</button>
+  <button class="link more" onclick={onmore}>{t("Mehr Einstellungen", "More settings")} ›</button>
 </footer>
 
 <style>

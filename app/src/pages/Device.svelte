@@ -6,6 +6,8 @@
   import receiverImg from "../assets/devices/stage-receiver.webp";
   import transmitterImg from "../assets/devices/stage-transmitter.webp";
   import UsbLock from "../lib/UsbLock.svelte";
+  import LangFlags from "../lib/LangFlags.svelte";
+  import { t, type Lang } from "../lib/i18n.svelte";
 
   let {
     snapshot,
@@ -13,11 +15,14 @@
     now,
     onchange,
     onrestart,
+    onlanguage,
   }: {
     snapshot: Snapshot;
     images: DeviceImages;
     now: number;
     onchange: (id: string, value: string) => void;
+    /** The flags next to the device name switch the app's language. */
+    onlanguage: (lang: Lang) => void;
     /** Restart the receiver (about 6 s without sound). */
     onrestart?: () => void;
   } = $props();
@@ -49,22 +54,25 @@
 <div class="page">
   <section class="card head">
     <div class="who">
-      <h2>{receiver?.name ?? "DJI Mic Mini"}</h2>
+      <div class="title-row">
+        <h2>{receiver?.name ?? "DJI Mic Mini"}</h2>
+        <LangFlags {onlanguage} />
+      </div>
       <div class="chips">
         <span class="chip" class:on={receiver !== null}>RX</span>
-        {#each snapshot.transmitters as t (t.unit)}
-          <span class="chip" class:on={t.connected === true} title={t.battery ? `Akku ${t.battery.label}` : undefined}>
-            TX{t.unit}
-            {#if t.battery}
-              <span class="mini-battery" class:low={t.battery.low}>
-                <span style:width="{(t.battery.bars / 6) * 100}%"></span>
+        {#each snapshot.transmitters as mic (mic.unit)}
+          <span class="chip" class:on={mic.connected === true} title={mic.battery ? t(`Akku ${mic.battery.label}`, `Battery ${mic.battery.label}`) : undefined}>
+            TX{mic.unit}
+            {#if mic.battery}
+              <span class="mini-battery" class:low={mic.battery.low}>
+                <span style:width="{(mic.battery.bars / 6) * 100}%"></span>
               </span>
             {/if}
           </span>
         {/each}
       </div>
       <p class="sub">
-        {#if snapshot.restarting}Startet neu …{:else if receiver?.firmware}Firmware {receiver.firmware}{receiver.protocolVersion ? ` · Protokoll v${receiver.protocolVersion}` : ""}{:else}Keine Gerätedaten{/if}
+        {#if snapshot.restarting}{t("Startet neu …", "Restarting …")}{:else if receiver?.firmware}Firmware {receiver.firmware}{receiver.protocolVersion ? t(` · Protokoll v${receiver.protocolVersion}`, ` · protocol v${receiver.protocolVersion}`) : ""}{:else}{t("Keine Gerätedaten", "No device data")}{/if}
       </p>
     </div>
     {#if onrestart && snapshot.connection !== "jack"}
@@ -74,13 +82,19 @@
         disabled={!canRestart}
         onclick={onrestart}
         title={canRestart
-          ? "Startet den Empfänger neu (ca. 6 Sekunden ohne Ton). Hilft, wenn sich das Mikrofon nicht wieder verbindet."
+          ? t(
+              "Startet den Empfänger neu (ca. 6 Sekunden ohne Ton). Hilft, wenn sich das Mikrofon nicht wieder verbindet.",
+              "Restarts the receiver (about 6 seconds without sound). Helps when the microphone doesn't reconnect.",
+            )
           : snapshot.restarting
-            ? "Der Empfänger startet gerade neu."
-            : "Geht nur, wenn der Empfänger per USB-C verbunden ist und Statusdaten sendet."}
+            ? t("Der Empfänger startet gerade neu.", "The receiver is restarting right now.")
+            : t(
+                "Geht nur, wenn der Empfänger per USB-C verbunden ist und Statusdaten sendet.",
+                "Only works when the receiver is connected over USB-C and sends status data.",
+              )}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5v3h-3" /></svg>
-        {snapshot.restarting ? "Startet neu …" : "Empfänger neu starten"}
+        {snapshot.restarting ? t("Startet neu …", "Restarting …") : t("Empfänger neu starten", "Restart receiver")}
       </button>
     {/if}
     <div class="pics" aria-hidden="true">
@@ -96,7 +110,7 @@
   <div class="columns">
     <section class="card rx" class:locked={usbOnly}>
       {#if usbOnly}<UsbLock />{/if}
-      <h3 class="label-caps">RX-Einstellungen</h3>
+      <h3 class="label-caps">{t("RX-Einstellungen", "RX settings")}</h3>
       <!-- Scrolls inside the card; rows fade out at the edges. -->
       <div class="scroll">
         {#each rx as setting (setting.id)}
@@ -114,7 +128,7 @@
     <div class="stack">
       <section class="card" class:locked={usbOnly}>
         {#if usbOnly}<UsbLock />{/if}
-        <h3 class="label-caps">TX-Einstellungen</h3>
+        <h3 class="label-caps">{t("TX-Einstellungen", "TX settings")}</h3>
         {#each tx as setting (setting.id)}
           <SettingRow
             {setting}
@@ -128,15 +142,15 @@
 
       <section class="card fold">
         <button class="fold-head" aria-expanded={open.readonly} onclick={() => (open.readonly = !open.readonly)}>
-          <span class="label-caps">Nur Anzeige</span>
+          <span class="label-caps">{t("Nur Anzeige", "Display only")}</span>
           <span class="chevron" class:up={open.readonly}>›</span>
         </button>
         {#if open.readonly}
           <div transition:slide={{ duration: 200 }}>
             <div class="ro">
               <div>
-                <span class="label">Verstärkung (Gain)</span>
-                <span class="why">Wird am Drehrad des Empfängers eingestellt, nicht per USB.</span>
+                <span class="label">{t("Verstärkung (Gain)", "Gain")}</span>
+                <span class="why">{t("Wird am Drehrad des Empfängers eingestellt, nicht per USB.", "Set with the dial on the receiver, not over USB.")}</span>
               </div>
               <span class="value num">{receiver?.gainDialDb != null ? `${signed(receiver.gainDialDb)} dB` : "–"}</span>
             </div>
@@ -146,15 +160,15 @@
                   <span class="label">{plugFree.label}</span>
                   <span class="why">{plugFree.locked}</span>
                 </div>
-                <span class="value">{plugFree.value === "on" ? "An" : plugFree.value === "off" ? "Aus" : "–"}</span>
+                <span class="value">{plugFree.value === "on" ? t("An", "On") : plugFree.value === "off" ? t("Aus", "Off") : "–"}</span>
               </div>
             {/if}
             <div class="ro">
               <div>
-                <span class="label">Firmware-Update</span>
-                <span class="why">Nur über die DJI-App. MicDeck verändert keine Firmware.</span>
+                <span class="label">{t("Firmware-Update", "Firmware update")}</span>
+                <span class="why">{t("Nur über die DJI-App. MicDeck verändert keine Firmware.", "Only through the DJI app. MicDeck never changes firmware.")}</span>
               </div>
-              <span class="tag">nicht steuerbar</span>
+              <span class="tag">{t("nicht steuerbar", "not controllable")}</span>
             </div>
           </div>
         {/if}
@@ -162,24 +176,24 @@
 
       <section class="card fold">
         <button class="fold-head" aria-expanded={open.info} onclick={() => (open.info = !open.info)}>
-          <span class="label-caps">Geräte-Info</span>
+          <span class="label-caps">{t("Geräte-Info", "Device info")}</span>
           <span class="chevron" class:up={open.info}>›</span>
         </button>
         {#if open.info}
           <dl transition:slide={{ duration: 200 }}>
-            <dt>Empfänger</dt>
+            <dt>{t("Empfänger", "Receiver")}</dt>
             <dd>{receiver ? receiver.name : "–"}</dd>
-            <dt>Seriennummer</dt>
+            <dt>{t("Seriennummer", "Serial number")}</dt>
             <dd class="num">{receiver?.serial ?? "–"}</dd>
             <dt>Firmware</dt>
             <dd class="num">{receiver?.firmware ?? "–"}</dd>
-            {#each snapshot.transmitters.filter((t) => t.connected === true) as t (t.unit)}
-              <dt class="gap">{t.unit === 1 ? "Mikrofon" : `Mikrofon ${t.unit}`}</dt>
-              <dd class="gap">{t.name ?? "Verbunden"}</dd>
-              <dt>Seriennummer</dt>
-              <dd class="num">{t.serial ?? "–"}</dd>
+            {#each snapshot.transmitters.filter((m) => m.connected === true) as mic (mic.unit)}
+              <dt class="gap">{mic.unit === 1 ? t("Mikrofon", "Microphone") : t(`Mikrofon ${mic.unit}`, `Microphone ${mic.unit}`)}</dt>
+              <dd class="gap">{mic.name ?? t("Verbunden", "Connected")}</dd>
+              <dt>{t("Seriennummer", "Serial number")}</dt>
+              <dd class="num">{mic.serial ?? "–"}</dd>
               <dt>Firmware</dt>
-              <dd class="num">{t.firmware ?? "–"}</dd>
+              <dd class="num">{mic.firmware ?? "–"}</dd>
             {/each}
           </dl>
         {/if}
@@ -252,8 +266,14 @@
       transform: rotate(360deg);
     }
   }
-  h2 {
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
     margin: 0 0 8px;
+  }
+  h2 {
+    margin: 0;
     font-size: 24px;
     font-weight: 750;
     letter-spacing: -0.01em;

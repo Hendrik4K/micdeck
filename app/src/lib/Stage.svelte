@@ -6,6 +6,7 @@
   import receiverImg from "../assets/devices/stage-receiver.webp";
   import transmitterImg from "../assets/devices/stage-transmitter.webp";
   import UsbLock from "./UsbLock.svelte";
+  import { t } from "./i18n.svelte";
   import type { DeviceName } from "./api";
   // Handwriting for the "hold to switch on" note (OFL, see THIRD_PARTY.md).
   import "@fontsource/caveat/latin-600.css";
@@ -87,8 +88,8 @@
   });
 
   const usb = $derived(snapshot.checks.find((c) => c.id === "usb"));
-  const tx1 = $derived(snapshot.transmitters.find((t) => t.unit === 1));
-  const tx2 = $derived(snapshot.transmitters.find((t) => t.unit === 2));
+  const tx1 = $derived(snapshot.transmitters.find((x) => x.unit === 1));
+  const tx2 = $derived(snapshot.transmitters.find((x) => x.unit === 2));
   /** Receiver on USB and switched on. */
   const on = $derived(snapshot.receiver !== null && !snapshot.receiver.switchedOff);
   const linked = $derived(on && tx1?.connected === true);
@@ -135,10 +136,10 @@
     snapshot.audio.source?.muted === true &&
       snapshot.checks.every((c) => c.id === "mute" || c.id === "signal" || c.level === "ok" || c.level === "inactive"),
   );
-  const verdict = $derived(muteOnly ? { level: "ok" as const, title: "Einsatzbereit" } : snapshot.verdict);
+  const verdict = $derived(muteOnly ? { level: "ok" as const, title: t("Einsatzbereit", "Ready") } : snapshot.verdict);
   /** Charging: bar, blinking cell and bolt share one beat (see `sync`). */
   let unitsEl = $state<HTMLElement | null>(null);
-  const chargeKey = $derived(snapshot.transmitters.map((t) => `${t.charging}:${t.battery?.bars}`).join(","));
+  const chargeKey = $derived(snapshot.transmitters.map((x) => `${x.charging}:${x.battery?.bars}`).join(","));
   $effect(() => {
     void chargeKey;
     void sync();
@@ -154,12 +155,12 @@
 
 <section class="stage level-{verdict.level}" aria-live="polite">
   <div class="status">
-    <p class="kicker">Dein {snapshot.receiver?.name ?? "DJI Mic Mini"}</p>
+    <p class="kicker">{t("Dein", "Your")} {snapshot.receiver?.name ?? "DJI Mic Mini"}</p>
     <h1 class:long={verdict.title.length > 15}>{verdict.title}</h1>
 
     <ul class="units" bind:this={unitsEl}>
       <li>
-        <span class="name">Empfänger</span>
+        <span class="name">{t("Empfänger", "Receiver")}</span>
         {#if jackMode && snapshot.jack}
           <!-- Hover names the socket, a click moves to the next plugged one. -->
           <button
@@ -167,28 +168,30 @@
             class:switchable={nextJack !== null}
             disabled={nextJack === null}
             onclick={() => nextJack && onjack?.(nextJack.nodeName)}
-            title={nextJack ? `Klicken: zu Klinke ${nextJack.label} wechseln` : `Über Klinke ${snapshot.jack.label} verbunden`}
+            title={nextJack
+              ? t(`Klicken: zu Klinke ${nextJack.label} wechseln`, `Click: switch to jack ${nextJack.label}`)
+              : t(`Über Klinke ${snapshot.jack.label} verbunden`, `Connected via jack ${snapshot.jack.label}`)}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v5M6 6.5h4v3.2a2 2 0 0 1-4 0zM8 11.7v2.8" /></svg>
-            <span>Klinke</span><span class="where">&nbsp;{snapshot.jack.label}</span>
+            <span>{t("Klinke", "Jack")}</span><span class="where">&nbsp;{snapshot.jack.label}</span>
           </button>
         {:else if off}
           <span class="pill warn power-pill" title={usb?.hint ?? undefined}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8v5.4M4.6 4.2a5 5 0 1 0 6.8 0" /></svg>
-            Aus · bitte einschalten
+            {t("Aus · bitte einschalten", "Off · please switch on")}
           </span>
         {:else if mark(usb) === "ok"}
           <span class="ok-dot" title={usb?.value}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8.5l2.6 2.6L12 5.5" /></svg>
           </span>
         {:else}
-          <span class="pill {mark(usb)}">{usb?.value ?? "Prüfe …"}</span>
+          <span class="pill {mark(usb)}">{usb?.value ?? t("Prüfe …", "Checking …")}</span>
         {/if}
       </li>
       <!-- Only transmitter 1 for now: most people use one microphone. -->
-      {#each snapshot.transmitters.filter((t) => t.unit === 1) as tx (tx.unit)}
+      {#each snapshot.transmitters.filter((x) => x.unit === 1) as tx (tx.unit)}
         <li class:dim={tx.connected !== true && !jackMode}>
-          <span class="name">{tx.unit === 1 ? "Mikrofon" : `Mikrofon ${tx.unit}`}</span>
+          <span class="name">{tx.unit === 1 ? t("Mikrofon", "Microphone") : `${t("Mikrofon", "Microphone")} ${tx.unit}`}</span>
           {#if jackMode}
             <!-- Battery and radio state only come over USB-C. -->
             <UsbLock chip />
@@ -202,7 +205,10 @@
                 class:loading={tx.charging === true}
                 class:low={tx.battery.low && !tx.charging}
                 class:critical={tx.battery.critical && !tx.charging}
-                title="Akku {tx.battery.label} · Gerätewert: Stufe {tx.battery.gauge} von 7 (1 = voll)"
+                title={t(
+                  `Akku ${tx.battery.label} · Gerätewert: Stufe ${tx.battery.gauge} von 7 (1 = voll)`,
+                  `Battery ${tx.battery.label} · device value: level ${tx.battery.gauge} of 7 (1 = full)`,
+                )}
               >
                 {#each Array.from({ length: 6 }, (_, i) => i) as i (i)}
                   <span
@@ -215,22 +221,22 @@
                 {/each}
               </span>
             {:else if !tx.charging}
-              <span class="ok-dot" title={tx.battery ? `Verbunden · Akku ${tx.battery.label}` : "Verbunden"}>
+              <span class="ok-dot" title={tx.battery ? t(`Verbunden · Akku ${tx.battery.label}`, `Connected · battery ${tx.battery.label}`) : t("Verbunden", "Connected")}>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8.5l2.6 2.6L12 5.5" /></svg>
               </span>
             {/if}
             {#if tx.charging}
-              <svg class="bolt beat" viewBox="0 0 16 16" aria-label="lädt">
-                <title>{tx.battery ? `Lädt · ${tx.battery.label}` : "Lädt im Ladecase"}</title>
+              <svg class="bolt beat" viewBox="0 0 16 16" aria-label={t("lädt", "charging")}>
+                <title>{tx.battery ? t(`Lädt · ${tx.battery.label}`, `Charging · ${tx.battery.label}`) : t("Lädt im Ladecase", "Charging in the charging case")}</title>
                 <path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z" />
               </svg>
             {/if}
           {:else if off}
-            <span class="pill" title="Der Empfänger meldet sich erst, wenn er eingeschaltet ist">Erst Empfänger einschalten</span>
+            <span class="pill" title={t("Der Empfänger meldet sich erst, wenn er eingeschaltet ist", "The receiver only reports once it is switched on")}>{t("Erst Empfänger einschalten", "Switch on the receiver first")}</span>
           {:else if tx.connected === false}
-            <span class="pill">Nicht verbunden</span>
+            <span class="pill">{t("Nicht verbunden", "Not connected")}</span>
           {:else}
-            <span class="pill" title="Ohne Statusdaten vom Empfänger nicht prüfbar">Status unbekannt</span>
+            <span class="pill" title={t("Ohne Statusdaten vom Empfänger nicht prüfbar", "Can't be checked without status data from the receiver")}>{t("Status unbekannt", "Status unknown")}</span>
           {/if}
         </li>
       {/each}
@@ -253,8 +259,8 @@
     {#if onimage}
       <svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="100" /></svg>
       <span class="edit" inert={edit[device] !== "shown"}>
-        <button onclick={() => pick(device)}>PNG hochladen</button>
-        {#if images[device]}<button class="reset" onclick={() => resetImage(device)}>Standard</button>{/if}
+        <button onclick={() => pick(device)}>{t("PNG hochladen", "Upload PNG")}</button>
+        {#if images[device]}<button class="reset" onclick={() => resetImage(device)}>{t("Standard", "Default")}</button>{/if}
         {#if imageError?.device === device}<span class="err">{imageError.text}</span>{/if}
       </span>
     {/if}
@@ -314,7 +320,7 @@
                 <path class="line" d="M98 8 C 112 40, 86 70, 22 92" />
                 <path class="head" d="M38 80 L 20 93 L 41 99" />
               </svg>
-              <span class="scribble">5 Sek. halten<br />zum Einschalten</span>
+              <span class="scribble">{t("5 Sek. halten", "Hold 5 s")}<br />{t("zum Einschalten", "to switch on")}</span>
             </div>
           {/if}
         {/if}

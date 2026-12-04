@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { MicTestState } from "./types";
+  import { t } from "./i18n.svelte";
 
   let {
     test,
@@ -35,8 +36,8 @@
 
   $effect(() => {
     if (!running) return;
-    let frame = requestAnimationFrame(function tick(t) {
-      now = t;
+    let frame = requestAnimationFrame(function tick(ts) {
+      now = ts;
       frame = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(frame);
@@ -72,18 +73,18 @@
   <!-- The status; hovering the panel shows what to do instead. -->
   <div class="msg">
     <strong class="status">
-      {#if test.kind === "listening" && test.first}Sprich einfach los …
-      {:else if test.kind === "listening"}Sprich, um neu aufzunehmen
-      {:else if test.kind === "recording"}Aufnahme · {seconds} s
-      {:else if test.kind === "playing"}Wiedergabe
+      {#if test.kind === "listening" && test.first}{t("Sprich einfach los …", "Just start talking …")}
+      {:else if test.kind === "listening"}{t("Sprich, um neu aufzunehmen", "Speak to record again")}
+      {:else if test.kind === "recording"}{t("Aufnahme", "Recording")} · {seconds} s
+      {:else if test.kind === "playing"}{t("Wiedergabe", "Playback")}
       {:else if test.kind === "failed"}{test.message}
-      {:else}Startet …{/if}
+      {:else}{t("Startet …", "Starting …")}{/if}
     </strong>
     <span class="explain">
-      {#if test.kind === "recording"}Eine kurze Pause beendet die Aufnahme.
-      {:else if test.kind === "playing"}So kommst du am PC an. Sprich dazwischen für eine neue Aufnahme.
-      {:else if test.kind === "listening"}Die Aufnahme startet, sobald du sprichst.
-      {:else}Nur im Arbeitsspeicher, nichts wird gespeichert.{/if}
+      {#if test.kind === "recording"}{t("Eine kurze Pause beendet die Aufnahme.", "A short pause ends the recording.")}
+      {:else if test.kind === "playing"}{t("So kommst du am PC an. Sprich dazwischen für eine neue Aufnahme.", "This is how you sound on the PC. Speak over it for a new recording.")}
+      {:else if test.kind === "listening"}{t("Die Aufnahme startet, sobald du sprichst.", "Recording starts as soon as you speak.")}
+      {:else}{t("Nur im Arbeitsspeicher, nichts wird gespeichert.", "Only in memory, nothing is saved.")}{/if}
     </span>
   </div>
 
@@ -93,13 +94,13 @@
         <rect x="8.5" y="2.5" width="7" height="12.5" rx="3.5" />
         <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" />
       </svg>
-      Mikrofontest
+      {t("Mikrofontest", "Mic test")}
     </span>
     <button class="end" onclick={onstop}>
       {#if test.kind === "playing" || test.kind === "failed"}
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>Zurück
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>{t("Zurück", "Back")}
       {:else}
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" /></svg>Beenden
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" /></svg>{t("Beenden", "Stop")}
       {/if}
     </button>
   </footer>

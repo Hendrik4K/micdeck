@@ -8,6 +8,7 @@ use ksni::menu::{CheckmarkItem, StandardItem};
 use std::time::{Duration, Instant};
 
 use ksni::{Icon, MenuItem, Status, ToolTip, Tray};
+use micdeck_core::lang::tr;
 use micdeck_core::Level;
 use tauri::{AppHandle, Manager};
 
@@ -178,17 +179,24 @@ impl Tray for MicTray {
             DictationPhase::Idle => {
                 // The live level answers "is sound coming in?" at a glance.
                 let description = match (self.muted, &self.level_text) {
-                    (Some(true), _) => "Stummgeschaltet".to_string(),
+                    (Some(true), _) => tr("Stummgeschaltet", "Muted").to_string(),
                     (_, Some(level)) => level.clone(),
                     _ => self.detail.clone(),
                 };
                 (format!("MicDeck – {}", self.title), description)
             }
             DictationPhase::Recording { .. } => {
-                ("MicDeck – Diktat läuft".into(), "Sender zurück ins Ladecase legen, um abzuschicken.".into())
+                (
+                    tr("MicDeck – Diktat läuft", "MicDeck – Dictation running").into(),
+                    tr(
+                        "Sender zurück ins Ladecase legen, um abzuschicken.",
+                        "Put the transmitter back in the charging case to send.",
+                    )
+                    .into(),
+                )
             }
-            DictationPhase::Sending { .. } => ("MicDeck – Wird gesendet …".into(), String::new()),
-            DictationPhase::Sent { .. } => ("MicDeck – Gesendet".into(), String::new()),
+            DictationPhase::Sending { .. } => (tr("MicDeck – Wird gesendet …", "MicDeck – Sending …").into(), String::new()),
+            DictationPhase::Sent { .. } => (tr("MicDeck – Gesendet", "MicDeck – Sent").into(), String::new()),
         };
         ToolTip { title, description, ..Default::default() }
     }
@@ -206,17 +214,17 @@ impl Tray for MicTray {
             .unwrap_or((false, false));
         let autostart = settings::autostart_enabled();
         let autostart_label = if settings::AUTOSTART_AVAILABLE {
-            "Beim Anmelden starten"
+            tr("Beim Anmelden starten", "Start at login")
         } else {
-            "Beim Anmelden starten (nur installierte App)"
+            tr("Beim Anmelden starten (nur installierte App)", "Start at login (installed app only)")
         };
         let mute_label = match self.muted {
-            Some(true) => "Stummschaltung aufheben",
-            _ => "Stummschalten",
+            Some(true) => tr("Stummschaltung aufheben", "Unmute"),
+            _ => tr("Stummschalten", "Mute"),
         };
         vec![
             StandardItem {
-                label: "MicDeck öffnen".into(),
+                label: tr("MicDeck öffnen", "Open MicDeck").into(),
                 activate: Box::new(|t: &mut Self| crate::show_window(&t.app)),
                 ..Default::default()
             }
@@ -230,7 +238,7 @@ impl Tray for MicTray {
             .into(),
             MenuItem::Separator,
             CheckmarkItem {
-                label: "Diktat über Ladecase (Claude)".into(),
+                label: tr("Diktat über Ladecase (Claude)", "Dictation via charging case (Claude)").into(),
                 checked: dock_dictation,
                 activate: Box::new(move |t: &mut Self| {
                     crate::change_app_setting(&t.app, AppSetting::DockDictation, !dock_dictation, true)
@@ -239,7 +247,7 @@ impl Tray for MicTray {
             }
             .into(),
             CheckmarkItem {
-                label: "Im Ladecase stumm".into(),
+                label: tr("Im Ladecase stumm", "Muted in charging case").into(),
                 checked: dock_mute,
                 activate: Box::new(move |t: &mut Self| {
                     crate::change_app_setting(&t.app, AppSetting::DockMute, !dock_mute, true)
@@ -258,7 +266,7 @@ impl Tray for MicTray {
             }
             .into(),
             StandardItem {
-                label: "Empfänger neu starten".into(),
+                label: tr("Empfänger neu starten", "Restart receiver").into(),
                 activate: Box::new(|t: &mut Self| {
                     if let Some(engine) = t.app.try_state::<crate::engine::Engine>() {
                         engine.restart_receiver();
@@ -269,7 +277,7 @@ impl Tray for MicTray {
             .into(),
             MenuItem::Separator,
             StandardItem {
-                label: "Beenden".into(),
+                label: tr("Beenden", "Quit").into(),
                 activate: Box::new(|t: &mut Self| t.app.exit(0)),
                 ..Default::default()
             }

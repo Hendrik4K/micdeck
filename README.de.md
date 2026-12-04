@@ -2,7 +2,7 @@
 
 **Die Linux-App zum DJI Mic Mini: Ein Blick zeigt dir, ob Empfänger und Mikro an sind und ob wirklich Ton am PC ankommt.**
 
-<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%2044%20%7C%20Cinnamon-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.39-2fd27a" alt="Version 0.1.39"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Cloud: keine"> <img src="https://img.shields.io/badge/Lizenz-MIT%20%7C%20Apache--2.0-555" alt="Lizenz"></p>
+<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.40-2fd27a" alt="Version 0.1.40"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Cloud: keine"> <img src="https://img.shields.io/badge/Lizenz-MIT%20%7C%20Apache--2.0-555" alt="Lizenz"></p>
 
 <p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Maus auf das MicDeck-Symbol im Panel, Menü mit Pegel, Klick öffnet MicDeck, Rauschminderung einschalten, Einstellungen öffnen"></p>
 
@@ -10,20 +10,29 @@ DJI hat für das Mic Mini keine Linux-App. MicDeck füllt die Lücke: Es liest d
 
 > **Inoffiziell und auf eigene Gefahr.** MicDeck ist ein unabhängiges Hobbyprojekt, nicht von DJI oder Anthropic. „DJI“ und „DJI Mic Mini“ stehen hier nur, um das Gerät zu benennen. MicDeck kann Einstellungen an Empfänger und Sender ändern. Es sendet nur Befehle, die am echten Gerät getestet wurden, eine Gewährleistung gibt es aber nicht (siehe Lizenzen).
 
+**Deutsch und Englisch:** In der App eine Flagge antippen, das Panel-Menü wechselt mit. Ohne Wahl spricht MicDeck die Sprache deines Systems.
+
+<p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest"><img src="https://img.shields.io/badge/⬇%20Download-AppImage%20%7C%20RPM%20%7C%20DEB-2fd27a?style=for-the-badge" alt="MicDeck herunterladen"></a></p>
+
 <details>
 <summary><b>🚀 Schnellstart</b></summary>
 
-Fertige Pakete gibt es noch nicht. Ein RPM für Fedora baust du so:
+**Runterladen, starten, fertig.** Die neueste Version liegt unter [Releases](https://github.com/Hendrik4K/micdeck/releases/latest):
 
-```bash
-sudo dnf install webkit2gtk4.1-devel librsvg2-devel libxdo-devel pipewire-devel clang rust cargo nodejs
-npm install --global pnpm    # falls pnpm noch fehlt
-pnpm -C app install
-pnpm -C app tauri build --bundles rpm
-sudo dnf install target/release/bundle/rpm/MicDeck-*.rpm
-```
+| Datei | Für | So geht's |
+|---|---|---|
+| `MicDeck_…_amd64.AppImage` | jede Distribution | ausführbar machen (Rechtsklick → Eigenschaften → Zugriffsrechte, oder `chmod +x`), doppelklicken |
+| `MicDeck-….x86_64.rpm` | Fedora, openSUSE | `sudo dnf install ./MicDeck-*.rpm` |
+| `MicDeck_…_amd64.deb` | Ubuntu, Linux Mint, Debian | `sudo apt install ./MicDeck_*.deb` |
 
-Danach Empfänger einstecken, MicDeck aus dem Menü starten, fertig. Unter Cinnamon zeigt MicDeck sich am schönsten als Applet: Rechtsklick aufs Panel → **Applets** → **MicDeck** hinzufügen. Ohne Applet erscheint ein normales Panel-Symbol.
+Dann Empfänger einstecken und MicDeck starten. Beim ersten Start zeigt eine Karte **Einrichtung**, was noch fehlt, mit je einem Knopf:
+
+- **USB-Berechtigung:** damit MicDeck Funkverbindung, Akku und Einstellungen lesen darf (fragt einmal nach deinem Passwort; RPM und DEB bringen sie schon mit).
+- **Standard-Mikrofon:** macht das DJI zum Standard unter Linux, dann nehmen Discord, Browser und Co. es automatisch.
+- **Panel-Symbol** (Cinnamon): setzt das MicDeck-Applet neben die Symbolleiste.
+- **Startmenü** (AppImage): nimmt MicDeck ins Menü auf, damit du die Datei nicht suchen musst.
+
+Braucht PipeWire (auf aktuellen Distributionen Standard) und für die AppImage glibc 2.39 oder neuer (Ubuntu 24.04, Mint 22, Fedora 40, Debian 13 und neuer).
 
 **Du bist ein entspannter Typ oder ein entspanntes Girl?** Dann gib einfach diesen Prompt an deinen KI-Agenten (z. B. Claude Code oder Codex auf deinem PC). Er schaut nach, was schon da ist und was fehlt, und fragt dich bei allem, was er ändern will.
 
@@ -31,15 +40,14 @@ Danach Empfänger einstecken, MicDeck aus dem Menü starten, fertig. Unter Cinna
 Hilf mir, MicDeck (github.com/Hendrik4K/micdeck) auf diesem Linux-PC einzurichten, damit ich mein DJI Mic Mini am PC überwachen und einstellen kann.
 Prüfe zuerst nur und frag mich vor jeder Änderung:
 1. Welche Distribution und welcher Desktop laufen hier? Läuft PipeWire mit WirePlumber (`wpctl status`)?
-2. Sind Rust ab 1.90, Node.js, pnpm, clang und die Entwicklungspakete für WebKitGTK 4.1, librsvg, libxdo und PipeWire installiert? Sag mir, was fehlt und mit welchem Befehl ich es nachinstalliere. `sudo`-Befehle führst du erst nach meinem OK aus, das Passwort tippe ich selbst.
-3. Klone das Repository, führe `cargo test --workspace` aus und baue danach mit `pnpm -C app install` und `pnpm -C app tauri build --bundles rpm` das Paket (auf Fedora; sonst sag mir, welches Paketformat passt).
-4. Installiere das Paket erst nach meinem OK. Es bringt eine udev-Regel mit, die nur dem angemeldeten Benutzer Zugriff auf den Empfänger gibt.
-5. Stecke ich den Empfänger ein, prüf mit `lsusb | grep 2ca3`, ob er erkannt wird, und mit `wpctl status`, ob sein Audioeingang da ist.
-6. Nutze ich Cinnamon, erklär mir, wie ich das MicDeck-Applet zum Panel hinzufüge. Ändere keine Panel-Einstellungen selbst.
-7. Sag mir am Ende, wie ich MicDeck starte und woran ich sehe, dass alles grün ist.
+2. Such aus dem neuesten Release (github.com/Hendrik4K/micdeck/releases/latest) die passende Datei aus: RPM für Fedora/openSUSE, DEB für Ubuntu/Mint/Debian, sonst die AppImage. Zeig mir vor dem Download die Datei und ihre SHA256 aus SHA256SUMS.txt.
+3. Installiere das Paket erst nach meinem OK, das Passwort tippe ich selbst. RPM und DEB bringen eine udev-Regel mit, die nur dem angemeldeten Benutzer Zugriff auf den Empfänger gibt.
+4. Stecke ich den Empfänger ein, prüf mit `lsusb | grep 2ca3`, ob er erkannt wird, und mit `wpctl status`, ob sein Audioeingang da ist.
+5. Starte MicDeck und geh mit mir die Karte „Einrichtung“ auf der ersten Seite durch.
+6. Sag mir am Ende, woran ich sehe, dass alles grün ist.
 ```
 
-**Selbst bauen und entwickeln (für Bastler):** Rust ab 1.90 und Node.js mit pnpm, dann im Projektordner:
+**Selbst bauen und entwickeln (für Bastler):** Rust ab 1.90, Node.js mit pnpm, clang und die Entwicklungspakete für WebKitGTK 4.1, librsvg, libxdo und PipeWire (Fedora: `sudo dnf install webkit2gtk4.1-devel librsvg2-devel libxdo-devel pipewire-devel clang rust cargo nodejs`), dann im Projektordner:
 
 ```bash
 pnpm -C app install
@@ -47,6 +55,7 @@ cargo test --workspace
 pnpm -C app tauri dev                 # mit echtem Empfänger
 pnpm -C app tauri dev -- -- --demo    # Demo-Modus ohne Gerät
 pnpm -C app dev                       # nur die Oberfläche im Browser, http://127.0.0.1:1420
+pnpm -C app tauri build               # AppImage, RPM und DEB in target/release/bundle/
 ```
 
 Ohne das Paket `clang` findet libclang beim Bauen der PipeWire-Anbindung seine eigenen Header (`stdbool.h`) nicht. Als Notlösung zeigt `.cargo/config.toml` auf `/usr/lib/clang/22/include`; passe die Zahl an, wenn deine clang-Version anders ist.
@@ -92,9 +101,9 @@ Ohne das Paket `clang` findet libclang beim Bauen der PipeWire-Anbindung seine e
 
 **Getestet:** DJI Mic Mini (Empfänger USB `2ca3:4011`, Firmware 02.03.17.00 und früher 01.01.00.56), ein Sender, Fedora 44 mit Cinnamon auf X11, PipeWire 1.6, WirePlumber 0.5.
 
-**Nicht getestet:** DJI Mic Mini 2 / 2S, zwei Sender gleichzeitig, Wayland, andere Desktops. Rückmeldungen und Fixes sind willkommen.
+**Nicht getestet:** DJI Mic Mini 2 / 2S, zwei Sender gleichzeitig, Wayland, andere Desktops, AppImage und DEB auf anderen Distributionen. Rückmeldungen und Fixes sind willkommen.
 
-**USB-Zugriff:** Ton und Pegel funktionieren ohne. Für die Statusdaten des Empfängers (Sender verbunden, Akku, Einstellungen) braucht MicDeck Zugriff auf genau dieses USB-Gerät. Das RPM installiert dafür `packaging/70-micdeck.rules`, die den Zugriff nur dem gerade angemeldeten Benutzer gibt (`uaccess`), ohne `0666` und ohne extra Gruppe. Von Hand:
+**USB-Zugriff:** Ton und Pegel funktionieren ohne. Für die Statusdaten des Empfängers (Sender verbunden, Akku, Einstellungen) braucht MicDeck Zugriff auf genau dieses USB-Gerät. RPM und DEB installieren dafür `packaging/70-micdeck.rules` (bei der AppImage erledigt das die Karte „Einrichtung“), die den Zugriff nur dem gerade angemeldeten Benutzer gibt (`uaccess`), ohne `0666` und ohne extra Gruppe. Von Hand:
 
 ```bash
 sudo install -m 0644 packaging/70-micdeck.rules /etc/udev/rules.d/70-micdeck.rules
@@ -117,6 +126,7 @@ sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=2ca3
   `{"receiver": {"power": [25, 56], "unit1": [13, 24], "unit2": [22, 27]}, "transmitter": {"status": [76, 56]}}`
 - **Im Ladecase stumm:** Sender 1 ins Case schaltet stumm, rausnehmen hebt es auf. Will in der Zeit ein Programm aufnehmen (etwa der Browser), gibt MicDeck das Mikro nur dafür frei und schaltet 2 s danach wieder stumm. Eine Stummschaltung per Knopf hebt MicDeck nie auf.
 - **Diktat über das Ladecase (experimentell):** Sender 1 raus holt das Claude-Fenster nach vorn und drückt Strg+D. Sender rein wartet 1 s aufs Satzende, drückt Strg+D, wartet 2 s auf den Text und schickt mit Enter ab. Tasten gehen nur ans Claude-Fenster; lässt es sich nicht nach vorn holen, passiert nichts.
+- **Sprache:** Die Flaggen auf der Seite *Einstellungen* (neben dem Gerätenamen) und auf der Seite *App* schalten zwischen Deutsch und Englisch um. Die Wahl wird gemerkt, ohne sie folgt MicDeck der Systemsprache.
 - **Beim Anmelden starten** legt `~/.config/autostart/micdeck.desktop` an (startet nur im Panel) und entfernt ihn beim Ausschalten wieder. Einstellungen liegen in `~/.config/micdeck/settings.json`.
 - **Demo-Modus:** `micdeck --demo` zeigt alle zwölf Szenarien, `micdeck --demo=no-transmitter` eins davon.
 - **Fehlersuche:** `RUST_LOG=info,usb_link=debug,audio_pw=debug micdeck`; mit `usb_link=trace` siehst du jedes Statuspaket des Empfängers als Hex.
@@ -135,12 +145,13 @@ Keine Konten, keine Cloud, keine Telemetrie. Der Ton wird nur für die Pegelanze
 
 | Teil | Stand |
 |---|---|
-| Automatische Tests (Protokoll, Ampel-Regeln, Sperrregeln, Pegel, Spracherkennung, PipeWire, Ladecase) | ✅ 115 bestanden |
+| Automatische Tests (Protokoll, Ampel-Regeln, Sperrregeln, Pegel, Spracherkennung, PipeWire, Ladecase) | ✅ 119 bestanden |
 | Alle 11 schaltbaren Einstellungen am echten Gerät umgeschaltet und zurückgestellt, jede bestätigt und nach 0,1–0,2 s zurückgelesen | ✅ Firmware 02.03.17.00 |
 | Einstecken, Abziehen, Wiedereinstecken im laufenden Betrieb | ✅ am Gerät |
 | Stumm-Knopf schaltet den Schalter im Empfänger, Warnung bei fremdem Entstummen | ✅ am Gerät |
 | Diktat über das Ladecase mit der Claude-App | ✅ am Gerät |
 | Cinnamon-Applet: Menü beim Drüberfahren, Klick öffnet MicDeck, Pegel live | ✅ Cinnamon 6.6 |
+| Sprachwechsel Deutsch/Englisch, Karte „Einrichtung“ | ✅ in der Browser-Vorschau; ⏳ AppImage auf anderen Distributionen |
 | Zwei Sender gleichzeitig, echte Programme wie OBS oder Discord parallel | ⏳ noch nicht getestet |
 
 Den Weg zum Gerät prüfst du selbst mit `cargo run -p usb-link --example settings_roundtrip` (MicDeck vorher beenden; jeder Wert wird wiederhergestellt).

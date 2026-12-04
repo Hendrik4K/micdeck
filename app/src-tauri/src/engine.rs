@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use micdeck_core::mock::{demo_level, Scenario};
 use micdeck_core::dock::{DockEvent, DockWatcher};
+use micdeck_core::lang::tr;
 use micdeck_core::{
     AudioEvent, Input, LevelFrame, MeterState, MicTestState, Snapshot, State, UsbEvent, WritePhase, WriteReport,
 };
@@ -36,7 +37,11 @@ impl Mode {
             } else if let Some(name) = arg.strip_prefix("--demo=") {
                 let scenario = Scenario::from_slug(name).ok_or_else(|| {
                     let names: Vec<&str> = Scenario::ALL.iter().map(|s| s.slug()).collect();
-                    format!("Unbekanntes Demo-Szenario „{name}“. Möglich: {}", names.join(", "))
+                    let names = names.join(", ");
+                    tr(
+                        format!("Unbekanntes Demo-Szenario „{name}“. Möglich: {names}"),
+                        format!("Unknown demo scenario \"{name}\". Possible: {names}"),
+                    )
                 })?;
                 mode = Mode::Demo(Some(scenario));
             }
@@ -45,6 +50,8 @@ impl Mode {
     }
 }
 
+// Moved once per event; boxing would only add allocations.
+#[allow(clippy::large_enum_variant)]
 pub enum Output {
     Snapshot(Snapshot),
     Level(LevelFrame),
@@ -52,6 +59,8 @@ pub enum Output {
     Dock(DockEvent),
 }
 
+// Moved once per event; boxing would only add allocations.
+#[allow(clippy::large_enum_variant)]
 enum Msg {
     Input(Input),
     /// Mute or unmute the DJI input (user request).
@@ -245,8 +254,11 @@ fn run(
             Ok(Msg::MicTest) => {
                 let failed = match state.snapshot(now()).audio.source {
                     Some(source) if control.start_mic_test(source.node_name.clone()) => None,
-                    Some(_) => Some("Im Demo-Modus gibt es kein echtes Mikrofon zum Testen."),
-                    None => Some("Kein DJI-Eingang zum Testen vorhanden."),
+                    Some(_) => Some(tr(
+                        "Im Demo-Modus gibt es kein echtes Mikrofon zum Testen.",
+                        "Demo mode has no real microphone to test.",
+                    )),
+                    None => Some(tr("Kein DJI-Eingang zum Testen vorhanden.", "No DJI input to test.")),
                 };
                 if let Some(message) = failed {
                     let test = MicTestState::Failed { message: message.into() };

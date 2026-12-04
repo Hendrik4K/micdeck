@@ -7,6 +7,7 @@
 
 pub mod device_settings;
 pub mod dock;
+pub mod lang;
 pub mod level;
 pub mod mock;
 pub mod model;

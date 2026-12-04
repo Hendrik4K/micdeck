@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n.svelte";
   // Grey frosted glass over things that need the USB-C connection (status data,
   // device settings) while the receiver hangs on the 3.5 mm jack. A lock is
   // laser-engraved into the glass; hovering swaps it for "USB-C exklusiv".
@@ -6,7 +7,7 @@
   let { chip = false }: { chip?: boolean } = $props();
 </script>
 
-<div class="glass" class:chip role="img" aria-label="Nur über USB-C verfügbar">
+<div class="glass" class:chip role="img" aria-label={t("Nur über USB-C verfügbar", "Only available over USB-C")}>
   <svg class="lock" viewBox="0 0 24 24" aria-hidden="true">
     <!-- light edge below, dark cut above: reads as engraved -->
     <g class="lit">
@@ -20,7 +21,7 @@
       <path d="M12 14.4v2.6" />
     </g>
   </svg>
-  <span class="text">USB-C exklusiv</span>
+  <span class="text">{t("USB-C exklusiv", "USB-C only")}</span>
 </div>
 
 <style>

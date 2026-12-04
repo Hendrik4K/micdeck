@@ -9,6 +9,7 @@ use std::cell::Cell;
 use std::io::Cursor;
 use std::rc::Rc;
 
+use micdeck_core::lang::tr;
 use micdeck_core::level::LevelAccumulator;
 use micdeck_core::{AudioEvent, MeterState};
 use pipewire as pw;
@@ -58,7 +59,7 @@ impl Meter {
             "node.latency" => "1024/48000",
         };
         let stream = StreamRc::new(core.clone(), "micdeck-meter", props)
-            .map_err(|e| format!("Mess-Stream konnte nicht erstellt werden ({e})"))?;
+            .map_err(|e| tr(format!("Mess-Stream konnte nicht erstellt werden ({e})"), format!("Could not create the meter stream ({e})")))?;
         let dead = Rc::new(Cell::new(false));
         let data = MeterData {
             target: target.to_string(),
@@ -118,7 +119,7 @@ impl Meter {
                 }
             })
             .register()
-            .map_err(|e| format!("Mess-Stream konnte nicht eingerichtet werden ({e})"))?;
+            .map_err(|e| tr(format!("Mess-Stream konnte nicht eingerichtet werden ({e})"), format!("Could not set up the meter stream ({e})")))?;
 
         // 32-bit float; rate and channel count follow the input.
         let mut format = AudioInfoRaw::new();
@@ -129,10 +130,10 @@ impl Meter {
             properties: format.into(),
         };
         let bytes = PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(object))
-            .map_err(|e| format!("Format konnte nicht beschrieben werden ({e:?})"))?
+            .map_err(|e| tr(format!("Format konnte nicht beschrieben werden ({e:?})"), format!("Could not describe the format ({e:?})")))?
             .0
             .into_inner();
-        let pod = Pod::from_bytes(&bytes).ok_or("Ungültige Formatbeschreibung")?;
+        let pod = Pod::from_bytes(&bytes).ok_or_else(|| tr("Ungültige Formatbeschreibung", "Invalid format description"))?;
         stream
             .connect(
                 Direction::Input,
@@ -140,7 +141,7 @@ impl Meter {
                 StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS,
                 &mut [pod],
             )
-            .map_err(|e| format!("Mess-Stream konnte nicht verbunden werden ({e})"))?;
+            .map_err(|e| tr(format!("Mess-Stream konnte nicht verbunden werden ({e})"), format!("Could not connect the meter stream ({e})")))?;
 
         Ok(Self { target: target.to_string(), stream, _listener: listener, dead })
     }

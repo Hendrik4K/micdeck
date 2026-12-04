@@ -7,6 +7,7 @@ mod dictation;
 mod engine;
 mod panel_bus;
 mod settings;
+mod setup;
 mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -140,6 +141,51 @@ fn set_device_setting(id: String, value: String, engine: tauri::State<'_, Engine
     engine.set_setting(id, value);
 }
 
+/// Switch MicDeck's language (flags on the App page). Texts from the backend
+/// follow with the next snapshot; the panel menu redraws at once.
+#[tauri::command]
+fn set_language(language: micdeck_core::lang::Lang, app: AppHandle) -> AppSettingsView {
+    micdeck_core::lang::set(language);
+    if let Ok(mut s) = app.state::<SharedSettings>().lock() {
+        s.language = Some(language);
+        if let Err(e) = settings::save(&s) {
+            log::warn!("cannot save settings: {e}");
+        }
+    }
+    if let Some(tray) = app.try_state::<TrayState>().and_then(|t| t.0.clone()) {
+        tray.update(|_| {});
+    }
+    refresh_panel_settings(&app);
+    let view = app_settings(&app);
+    let _ = app.emit("micdeck:app-settings", view.clone());
+    view
+}
+
+/// First-run steps still open (USB rule, panel icon, start menu).
+#[tauri::command]
+fn setup_steps() -> Vec<setup::Step> {
+    setup::open_steps()
+}
+
+/// Runs one first-run step; the steps still open afterwards.
+#[tauri::command]
+async fn run_setup(step: setup::Step) -> Result<Vec<setup::Step>, String> {
+    // pkexec waits for the password dialog: not on the main thread.
+    tauri::async_runtime::spawn_blocking(move || setup::run(step))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(setup::open_steps())
+}
+
+/// Makes the DJI input Linux's default microphone.
+#[tauri::command]
+fn set_default_input(engine: tauri::State<'_, Engine>) -> Result<(), String> {
+    let source = engine.snapshot().audio.source.ok_or_else(|| {
+        micdeck_core::lang::tr("Kein DJI-Eingang gefunden.", "No DJI input found.").to_string()
+    })?;
+    setup::set_default_input(source.id)
+}
+
 #[tauri::command]
 fn get_app_settings(app: AppHandle) -> AppSettingsView {
     app_settings(&app)
@@ -187,6 +233,7 @@ fn refresh_panel_settings(app: &AppHandle) {
         p.dock_dictation = dock_dictation;
         p.dock_mute = dock_mute;
         p.autostart = autostart;
+        p.lang = micdeck_core::lang::tr("de", "en").into();
     });
 }
 
@@ -519,7 +566,9 @@ fn main() {
     }
     builder
         .setup(move |app| {
-            app.manage::<SharedSettings>(Mutex::new(settings::load()));
+            let loaded = settings::load();
+            micdeck_core::lang::set(loaded.effective_language());
+            app.manage::<SharedSettings>(Mutex::new(loaded));
 
             let handle = app.handle().clone();
             // Only touch the panel icon when what it shows changes.
@@ -641,6 +690,10 @@ fn main() {
             restart_receiver,
             get_app_settings,
             set_app_setting,
+            set_language,
+            setup_steps,
+            run_setup,
+            set_default_input,
             start_page,
             device_images,
             set_device_image,

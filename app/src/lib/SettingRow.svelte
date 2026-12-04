@@ -2,6 +2,7 @@
   import type { SettingView } from "./types";
   import Switch from "./ui/Switch.svelte";
   import Segmented from "./ui/Segmented.svelte";
+  import { t } from "./i18n.svelte";
 
   let {
     setting,
@@ -61,7 +62,7 @@
         onchange={change}
       />
     {/if}
-    {#if setting.unsupported}<span class="tag">nicht steuerbar</span>{/if}
+    {#if setting.unsupported}<span class="tag">{t("nicht steuerbar", "not adjustable")}</span>{/if}
   </div>
 </div>
 

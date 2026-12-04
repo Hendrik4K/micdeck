@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use dji_protocol::{DeviceStatus, Firmware, RxInfo, TxInfo};
 
+use crate::lang::tr;
 use crate::level::{to_dbfs, FLOOR_DBFS};
 use crate::model::{
     AudioEvent, AudioGraph, AudioService, AudioSource, LevelFrame, LinkState, NodeRunState,
@@ -82,21 +83,21 @@ impl Scenario {
         Self::ALL.into_iter().find(|s| s.slug() == slug)
     }
 
-    /// Short German description for the demo banner.
+    /// Short description for the demo banner.
     pub fn title(self) -> &'static str {
         match self {
-            Scenario::Ready => "Alles bereit",
-            Scenario::NoTransmitter => "Kein Sender eingeschaltet",
-            Scenario::Silent => "Sender verbunden, aber Stille",
-            Scenario::Muted => "Eingang stummgeschaltet",
-            Scenario::NotDefault => "Anderes Standard-Mikrofon",
-            Scenario::Clipping => "Übersteuerung",
-            Scenario::LowBattery => "Akku fast leer",
-            Scenario::NoPermission => "Keine USB-Berechtigung",
-            Scenario::Busy => "Steuerung von anderem Programm belegt",
-            Scenario::Unplugged => "Empfänger nicht angeschlossen",
-            Scenario::NoAudioInput => "USB erkannt, aber kein Audioeingang",
-            Scenario::PipeWireDown => "PipeWire nicht erreichbar",
+            Scenario::Ready => tr("Alles bereit", "All ready"),
+            Scenario::NoTransmitter => tr("Kein Sender eingeschaltet", "No transmitter switched on"),
+            Scenario::Silent => tr("Sender verbunden, aber Stille", "Transmitter connected, but silence"),
+            Scenario::Muted => tr("Eingang stummgeschaltet", "Input muted"),
+            Scenario::NotDefault => tr("Anderes Standard-Mikrofon", "Different default microphone"),
+            Scenario::Clipping => tr("Übersteuerung", "Clipping"),
+            Scenario::LowBattery => tr("Akku fast leer", "Battery almost empty"),
+            Scenario::NoPermission => tr("Keine USB-Berechtigung", "No USB permission"),
+            Scenario::Busy => tr("Steuerung von anderem Programm belegt", "Control in use by another program"),
+            Scenario::Unplugged => tr("Empfänger nicht angeschlossen", "Receiver not connected"),
+            Scenario::NoAudioInput => tr("USB erkannt, aber kein Audioeingang", "USB detected, but no audio input"),
+            Scenario::PipeWireDown => tr("PipeWire nicht erreichbar", "PipeWire not reachable"),
         }
     }
 
@@ -105,7 +106,7 @@ impl Scenario {
         let mut inputs = vec![Input::Usb(UsbEvent::Ready)];
         if self == Scenario::PipeWireDown {
             inputs.push(Input::Audio(AudioEvent::Service(AudioService::Unavailable {
-                reason: "Keine Verbindung zum PipeWire-Dienst".into(),
+                reason: tr("Keine Verbindung zum PipeWire-Dienst", "No connection to the PipeWire service").into(),
             })));
             inputs.extend(self.receiver_inputs());
             return inputs;
@@ -161,7 +162,7 @@ impl Scenario {
             vendor_id: DJI_VENDOR_ID,
             product_id: 0x4011,
             model_name: Some("DJI Mic Mini".into()),
-            product_string: Some("Demo-Empfänger".into()),
+            product_string: Some(tr("Demo-Empfänger", "Demo receiver").into()),
             serial: Some("DEMO-RX-0001".into()),
             interfaces,
             alsa_cards: if audio_ok { vec![5] } else { Vec::new() },
@@ -232,7 +233,7 @@ impl Scenario {
         let other = AudioSource {
             id: 102,
             node_name: DEMO_OTHER_SOURCE.into(),
-            description: "Eingebautes Mikrofon (Demo)".into(),
+            description: tr("Eingebautes Mikrofon (Demo)", "Built-in microphone (Demo)").into(),
             usb_vendor_id: None,
             usb_product_id: None,
             alsa_card: Some(1),

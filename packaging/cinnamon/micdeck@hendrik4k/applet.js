@@ -60,8 +60,8 @@ const TEXT = {
         sending: "Sending …", sent: "Sent", muted: "Muted",
     },
 };
-const LANG = (GLib.get_language_names()[0] || "en").startsWith("de") ? "de" : "en";
-const T = TEXT[LANG];
+// The system language until MicDeck says which one the user picked.
+let T = TEXT[(GLib.get_language_names()[0] || "en").startsWith("de") ? "de" : "en"];
 
 class MicDeckApplet extends Applet.IconApplet {
     constructor(metadata, orientation, panelHeight, instanceId) {
@@ -352,6 +352,15 @@ class MicDeckApplet extends Applet.IconApplet {
 
     _render() {
         const s = this._state;
+        if (s && TEXT[s.lang] && TEXT[s.lang] !== T) {
+            T = TEXT[s.lang];
+            this._ctxOpen.label.text = T.open;
+            this._mute.label.text = T.mute;
+            this._dockDictation.label.text = T.dockDictation;
+            this._dockMute.label.text = T.dockMute;
+            this._restart.label.text = T.restart;
+            this._input.label.text = T.input;
+        }
         const icon = this._iconName();
         this._setIcon(icon);
         this._updatePulse();

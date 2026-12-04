@@ -1,26 +1,29 @@
 <script lang="ts">
   import type { ReceiverView, Snapshot, WriteLogEntry } from "../lib/types";
   import CheckList from "../lib/CheckList.svelte";
+  import { t, locale } from "../lib/i18n.svelte";
 
   let { snapshot }: { snapshot: Snapshot } = $props();
 
   const linkText = (r: ReceiverView): string => {
     switch (r.link.kind) {
       case "open":
-        return r.telemetryLive ? "Offen, Statusdaten kommen an" : "Offen, wartet auf Statusdaten";
+        return r.telemetryLive
+          ? t("Offen, Statusdaten kommen an", "Open, status data arriving")
+          : t("Offen, wartet auf Statusdaten", "Open, waiting for status data");
       case "opening":
-        return "Wird geöffnet …";
+        return t("Wird geöffnet …", "Opening …");
       case "permissionDenied":
-        return "Keine Berechtigung (udev-Regel fehlt)";
+        return t("Keine Berechtigung (udev-Regel fehlt)", "No permission (udev rule missing)");
       case "busy":
-        return "Von einem anderen Programm belegt";
+        return t("Von einem anderen Programm belegt", "In use by another program");
       case "failed":
-        return `Gestört: ${r.link.message}`;
+        return t(`Gestört: ${r.link.message}`, `Faulty: ${r.link.message}`);
       case "unsupported":
-        return "Modell unbekannt, nur USB und Audio prüfbar";
+        return t("Modell unbekannt, nur USB und Audio prüfbar", "Unknown model, only USB and audio can be checked");
     }
   };
-  const time = (ms: number) => new Date(ms).toLocaleTimeString("de-DE");
+  const time = (ms: number) => new Date(ms).toLocaleTimeString(locale());
   const tone = (e: WriteLogEntry) => (e.ok === null ? "busy" : e.ok ? "ok" : "err");
   const receiver = $derived(snapshot.receiver);
 </script>
@@ -30,54 +33,62 @@
   <div class="columns">
     <div class="left">
       <section class="card">
-        <h3 class="label-caps">Technik</h3>
+        <h3 class="label-caps">{t("Technik", "Technical")}</h3>
         <dl>
-          <dt>Empfänger</dt>
-          <dd>{receiver ? `${receiver.name} · USB ${receiver.usbId} · Port ${receiver.key}` : "Nicht angeschlossen"}</dd>
+          <dt>{t("Empfänger", "Receiver")}</dt>
+          <dd>{receiver ? `${receiver.name} · USB ${receiver.usbId} · Port ${receiver.key}` : t("Nicht angeschlossen", "Not connected")}</dd>
           {#if receiver}
-            <dt>Steuerschnittstelle</dt>
+            <dt>{t("Steuerschnittstelle", "Control interface")}</dt>
             <dd>{linkText(receiver)}</dd>
-            <dt>Soundkarte</dt>
-            <dd class="num">{receiver.alsaCards.length ? receiver.alsaCards.map((c) => `ALSA-Karte ${c}`).join(", ") : "Noch keine"}</dd>
+            <dt>{t("Soundkarte", "Sound card")}</dt>
+            <dd class="num">{receiver.alsaCards.length ? receiver.alsaCards.map((c) => t(`ALSA-Karte ${c}`, `ALSA card ${c}`)).join(", ") : t("Noch keine", "None yet")}</dd>
           {/if}
-          <dt>Audiosystem</dt>
+          <dt>{t("Audiosystem", "Audio system")}</dt>
           <dd>
             {snapshot.audio.service.kind === "available"
-              ? "PipeWire verbunden"
+              ? t("PipeWire verbunden", "PipeWire connected")
               : snapshot.audio.service.kind === "connecting"
-                ? "Verbinde mit PipeWire …"
-                : `PipeWire nicht erreichbar: ${snapshot.audio.service.reason}`}
+                ? t("Verbinde mit PipeWire …", "Connecting to PipeWire …")
+                : t(`PipeWire nicht erreichbar: ${snapshot.audio.service.reason}`, `PipeWire not reachable: ${snapshot.audio.service.reason}`)}
           </dd>
-          <dt>Standard-Mikrofon</dt>
-          <dd>{snapshot.audio.defaultInput ? `${snapshot.audio.defaultInput.description}${snapshot.audio.defaultInput.isDji ? "" : " (anderes Gerät)"}` : "Keins festgelegt"}</dd>
-          <dt>Nimmt gerade auf</dt>
-          <dd>{snapshot.audio.source?.captureApps.length ? snapshot.audio.source.captureApps.join(", ") : "Kein anderes Programm"}</dd>
-          <dt>DJI-Eingang</dt>
+          <dt>{t("Standard-Mikrofon", "Default microphone")}</dt>
+          <dd>{snapshot.audio.defaultInput ? `${snapshot.audio.defaultInput.description}${snapshot.audio.defaultInput.isDji ? "" : t(" (anderes Gerät)", " (other device)")}` : t("Keins festgelegt", "None set")}</dd>
+          <dt>{t("Nimmt gerade auf", "Recording now")}</dt>
+          <dd>{snapshot.audio.source?.captureApps.length ? snapshot.audio.source.captureApps.join(", ") : t("Kein anderes Programm", "No other program")}</dd>
+          <dt>{t("DJI-Eingang", "DJI input")}</dt>
           <dd class="mono">{snapshot.audio.source?.nodeName ?? "–"}</dd>
-          <dt>Pegelmessung</dt>
+          <dt>{t("Pegelmessung", "Level metering")}</dt>
           <dd>
             {snapshot.meter.kind === "running"
-              ? `Läuft · ${snapshot.meter.channels} Kanäle · ${snapshot.meter.rate / 1000} kHz`
+              ? t(
+                  `Läuft · ${snapshot.meter.channels} Kanäle · ${snapshot.meter.rate / 1000} kHz`,
+                  `Running · ${snapshot.meter.channels} channels · ${snapshot.meter.rate / 1000} kHz`,
+                )
               : snapshot.meter.kind === "failed"
-                ? `Fehlgeschlagen: ${snapshot.meter.message}`
+                ? t(`Fehlgeschlagen: ${snapshot.meter.message}`, `Failed: ${snapshot.meter.message}`)
                 : snapshot.meter.kind === "starting"
-                  ? "Startet …"
-                  : "Aus (nur während das Fenster sichtbar ist)"}
+                  ? t("Startet …", "Starting …")
+                  : t("Aus (nur während das Fenster sichtbar ist)", "Off (only while the window is visible)")}
           </dd>
           {#if snapshot.usbWatchError}
-            <dt>USB-Überwachung</dt>
+            <dt>{t("USB-Überwachung", "USB monitoring")}</dt>
             <dd>{snapshot.usbWatchError}</dd>
           {/if}
           {#if snapshot.otherReceivers > 0}
-            <dt>Weitere Empfänger</dt>
-            <dd>{snapshot.otherReceivers} weitere angeschlossen, angezeigt wird der erste</dd>
+            <dt>{t("Weitere Empfänger", "More receivers")}</dt>
+            <dd>
+              {t(
+                `${snapshot.otherReceivers} weitere angeschlossen, angezeigt wird der erste`,
+                `${snapshot.otherReceivers} more connected, showing the first one`,
+              )}
+            </dd>
           {/if}
         </dl>
       </section>
     </div>
 
     <section class="card protocol">
-      <h3 class="label-caps">Geräte-Protokoll</h3>
+      <h3 class="label-caps">{t("Geräte-Protokoll", "Device log")}</h3>
       {#if snapshot.deviceLog.length}
         <ol class="log">
           {#each snapshot.deviceLog as entry (entry.request)}
@@ -91,16 +102,21 @@
                 </div>
                 <span class="summary">{entry.summary}</span>
                 {#if entry.packet}
-                  <code title="Befehl wie gesendet">#{entry.seq} · {entry.packet}</code>
+                  <code title={t("Befehl wie gesendet", "Command as sent")}>#{entry.seq} · {entry.packet}</code>
                 {/if}
               </div>
             </li>
           {/each}
         </ol>
       {:else}
-        <p class="empty">Noch keine Änderung am Gerät. MicDeck sendet nur, wenn du eine Einstellung umschaltest.</p>
+        <p class="empty">
+          {t(
+            "Noch keine Änderung am Gerät. MicDeck sendet nur, wenn du eine Einstellung umschaltest.",
+            "No changes to the device yet. MicDeck only sends something when you switch a setting.",
+          )}
+        </p>
       {/if}
-      <p class="file">Die letzten 30 Minuten, auch in <code>~/.local/state/micdeck/device-writes.log</code></p>
+      <p class="file">{t("Die letzten 30 Minuten, auch in", "The last 30 minutes, also in")} <code>~/.local/state/micdeck/device-writes.log</code></p>
     </section>
   </div>
 

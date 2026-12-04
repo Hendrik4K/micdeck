@@ -1,0 +1,274 @@
+//! First-run setup: what MicDeck still needs to work fully on this computer,
+//! and a button for each step. Used by every package (AppImage, RPM, DEB);
+//! the RPM already brings the USB rule and the applet, so the card stays
+//! empty there.
+//!
+//! - USB permission: the udev rule that lets the logged-in user read the
+//!   receiver's status. Needs root once, asked for through polkit (pkexec).
+//! - Default microphone: makes the DJI input Linux's default (wpctl).
+//! - Panel icon (Cinnamon only): copies the applet into the user's own
+//!   applet folder and adds it to the panel next to the system tray.
+//! - Start menu (AppImage only): a menu entry that points at the AppImage.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use micdeck_core::lang::tr;
+use serde::Serialize;
+
+const RULE: &str = include_str!("../../../packaging/70-micdeck.rules");
+const RULE_NAME: &str = "70-micdeck.rules";
+const APPLET_UUID: &str = "micdeck@hendrik4k";
+const APPLET_FILES: &[(&str, &[u8])] = &[
+    ("applet.js", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/applet.js")),
+    ("metadata.json", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/metadata.json")),
+    ("icons/micdeck-ok.svg", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/icons/micdeck-ok.svg")),
+    ("icons/micdeck-warn.svg", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/icons/micdeck-warn.svg")),
+    ("icons/micdeck-error.svg", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/icons/micdeck-error.svg")),
+    ("icons/micdeck-pending.svg", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/icons/micdeck-pending.svg")),
+    ("icons/micdeck-off.svg", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/icons/micdeck-off.svg")),
+    ("icons/micdeck-muted.svg", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/icons/micdeck-muted.svg")),
+    ("icons/micdeck-recording.svg", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/icons/micdeck-recording.svg")),
+    ("icons/micdeck-sending.svg", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/icons/micdeck-sending.svg")),
+    ("icons/micdeck-sent.svg", include_bytes!("../../../packaging/cinnamon/micdeck@hendrik4k/icons/micdeck-sent.svg")),
+];
+const MENU_ICON: &[u8] = include_bytes!("../icons/128x128.png");
+
+/// One setup step that is still open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Step {
+    UsbRule,
+    PanelApplet,
+    StartMenu,
+}
+
+/// The steps MicDeck can do something about right now. The default
+/// microphone is not listed here: the window knows from the snapshot whether
+/// the DJI input is the default.
+pub fn open_steps() -> Vec<Step> {
+    let mut steps = Vec::new();
+    if !rule_installed() {
+        steps.push(Step::UsbRule);
+    }
+    if is_cinnamon() && !applet_enabled() {
+        steps.push(Step::PanelApplet);
+    }
+    if appimage().is_some() && !menu_entry_path().is_some_and(|p| p.exists()) {
+        steps.push(Step::StartMenu);
+    }
+    steps
+}
+
+pub fn run(step: Step) -> Result<(), String> {
+    match step {
+        Step::UsbRule => install_rule(),
+        Step::PanelApplet => add_applet(),
+        Step::StartMenu => add_menu_entry(),
+    }
+}
+
+/// Makes the DJI input (PipeWire node `id`) the default microphone.
+pub fn set_default_input(id: u32) -> Result<(), String> {
+    let status = Command::new("wpctl")
+        .args(["set-default", &id.to_string()])
+        .status()
+        .map_err(|e| tr(format!("wpctl lässt sich nicht starten: {e}"), format!("cannot run wpctl: {e}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(tr("Linux hat das Standard-Mikrofon nicht umgestellt.", "Linux did not change the default microphone.").into())
+    }
+}
+
+// ---- USB rule ----
+
+fn rule_installed() -> bool {
+    ["/etc/udev/rules.d", "/usr/lib/udev/rules.d", "/lib/udev/rules.d"]
+        .iter()
+        .any(|dir| Path::new(dir).join(RULE_NAME).exists())
+}
+
+/// Writes the rule to /etc/udev/rules.d through polkit and applies it to
+/// DJI devices right away. The rule text goes in on stdin, so nothing the
+/// user can change in between is copied as root.
+fn install_rule() -> Result<(), String> {
+    let script = format!(
+        "cat > /etc/udev/rules.d/{RULE_NAME} && chmod 644 /etc/udev/rules.d/{RULE_NAME} \
+         && udevadm control --reload-rules && udevadm trigger --subsystem-match=usb --attr-match=idVendor=2ca3"
+    );
+    let mut child = Command::new("pkexec")
+        .args(["/bin/sh", "-c", &script])
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| tr(format!("pkexec lässt sich nicht starten: {e}"), format!("cannot run pkexec: {e}")))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(RULE.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    match status.code() {
+        Some(0) => Ok(()),
+        // 126: the password dialog was closed; 127: not authorized.
+        Some(126 | 127) => Err(tr("Abgebrochen.", "Cancelled.").into()),
+        _ => Err(tr("Die USB-Regel ließ sich nicht einrichten.", "Could not set up the USB rule.").into()),
+    }
+}
+
+// ---- Cinnamon applet ----
+
+fn is_cinnamon() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_lowercase().contains("cinnamon"))
+}
+
+fn applet_installed() -> bool {
+    let system = Path::new("/usr/share/cinnamon/applets").join(APPLET_UUID);
+    system.exists() || user_applet_dir().is_some_and(|d| d.exists())
+}
+
+fn user_applet_dir() -> Option<PathBuf> {
+    data_home().map(|d| d.join("cinnamon").join("applets").join(APPLET_UUID))
+}
+
+fn data_home() -> Option<PathBuf> {
+    match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
+        Some(dir) if dir.is_absolute() => Some(dir),
+        _ => std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share")),
+    }
+}
+
+fn enabled_applets() -> Option<Vec<String>> {
+    let out = Command::new("gsettings").args(["get", "org.cinnamon", "enabled-applets"]).output().ok()?;
+    out.status.success().then(|| parse_list(&String::from_utf8_lossy(&out.stdout)))
+}
+
+fn applet_enabled() -> bool {
+    applet_installed() && enabled_applets().is_some_and(|list| list.iter().any(|e| e.contains(APPLET_UUID)))
+}
+
+/// Copies the applet into ~/.local/share/cinnamon/applets (unless the
+/// package already put it into /usr/share) and adds it to the panel, next
+/// to the system tray.
+fn add_applet() -> Result<(), String> {
+    if !applet_installed() {
+        let dir = user_applet_dir().ok_or("no home folder")?;
+        for (name, bytes) in APPLET_FILES {
+            let path = dir.join(name);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        }
+    }
+    let list = enabled_applets()
+        .ok_or_else(|| tr("Die Panel-Einstellungen lassen sich nicht lesen.", "Cannot read the panel settings."))?;
+    if list.iter().any(|e| e.contains(APPLET_UUID)) {
+        return Ok(());
+    }
+    let list = with_applet(list);
+    let value = format!("[{}]", list.iter().map(|e| format!("'{e}'")).collect::<Vec<_>>().join(", "));
+    let status = Command::new("gsettings")
+        .args(["set", "org.cinnamon", "enabled-applets", &value])
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(tr("Das Panel-Symbol ließ sich nicht hinzufügen.", "Could not add the panel icon.").into())
+    }
+}
+
+/// `list` plus MicDeck, placed where the system tray sits (or at the right
+/// end of the first panel), with an instance id nobody uses yet.
+fn with_applet(mut list: Vec<String>) -> Vec<String> {
+    let id = list.iter().filter_map(|e| e.rsplit(':').next()?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+    let place = list
+        .iter()
+        .find(|e| e.contains("systray@cinnamon.org"))
+        .and_then(|e| {
+            let parts: Vec<&str> = e.split(':').collect();
+            (parts.len() >= 3).then(|| format!("{}:{}:{}", parts[0], parts[1], parts[2]))
+        })
+        .unwrap_or_else(|| "panel1:right:0".into());
+    list.push(format!("{place}:{APPLET_UUID}:{id}"));
+    list
+}
+
+/// `['a', 'b']` or `@as []` as gsettings prints a string list.
+fn parse_list(text: &str) -> Vec<String> {
+    text.split('\'').skip(1).step_by(2).map(str::to_string).collect()
+}
+
+// ---- Start menu (AppImage) ----
+
+fn appimage() -> Option<PathBuf> {
+    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+fn menu_entry_path() -> Option<PathBuf> {
+    data_home().map(|d| d.join("applications").join("micdeck.desktop"))
+}
+
+fn add_menu_entry() -> Result<(), String> {
+    let image = appimage().ok_or("not an AppImage")?;
+    let data = data_home().ok_or("no home folder")?;
+    let icon = data.join("icons/hicolor/128x128/apps/micdeck.png");
+    fs::create_dir_all(icon.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(&icon, MENU_ICON).map_err(|e| e.to_string())?;
+    let entry = desktop_entry(&image);
+    let path = menu_entry_path().ok_or("no home folder")?;
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(path, entry).map_err(|e| e.to_string())
+}
+
+fn desktop_entry(image: &Path) -> String {
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=MicDeck\n\
+         Comment={}\n\
+         Exec={}\n\
+         Icon=micdeck\n\
+         Terminal=false\n\
+         Categories=AudioVideo;Audio;Utility;\n",
+        tr("Zeigt, ob dein DJI Mic Mini verbunden ist und Ton ankommt", "Shows whether your DJI Mic Mini is connected and sound comes through"),
+        crate::settings::desktop_quote(&image.to_string_lossy()),
+    )
+}
+
+/// The program autostart and menu entries should start: the AppImage file
+/// itself when running from one (its mount point changes every start).
+pub fn launcher() -> std::io::Result<PathBuf> {
+    match appimage() {
+        Some(image) => Ok(image),
+        None => std::env::current_exe(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_gsettings_lists() {
+        assert_eq!(parse_list("['panel1:right:5:systray@cinnamon.org:4', 'panel1:left:0:menu@cinnamon.org:1']\n").len(), 2);
+        assert!(parse_list("@as []\n").is_empty());
+    }
+
+    #[test]
+    fn applet_goes_next_to_the_tray_with_a_new_id() {
+        let list = with_applet(vec![
+            "panel1:left:0:menu@cinnamon.org:1".into(),
+            "panel1:right:5:systray@cinnamon.org:4".into(),
+            "panel2:right:1:clock@cinnamon.org:21".into(),
+        ]);
+        assert_eq!(list.last().unwrap(), "panel1:right:5:micdeck@hendrik4k:22");
+    }
+
+    #[test]
+    fn applet_falls_back_to_the_first_panel() {
+        let list = with_applet(vec![]);
+        assert_eq!(list, vec!["panel1:right:0:micdeck@hendrik4k:1".to_string()]);
+    }
+}
