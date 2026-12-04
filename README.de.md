@@ -2,7 +2,7 @@
 
 **Die Linux-App zum DJI Mic Mini: Ein Blick zeigt dir, ob Empfänger und Mikro an sind und ob wirklich Ton am PC ankommt.**
 
-<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.40-2fd27a" alt="Version 0.1.40"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Cloud: keine"> <img src="https://img.shields.io/badge/Lizenz-MIT%20%7C%20Apache--2.0-555" alt="Lizenz"></p>
+<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.41-2fd27a" alt="Version 0.1.41"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Cloud: keine"> <img src="https://img.shields.io/badge/Lizenz-MIT%20%7C%20Apache--2.0-555" alt="Lizenz"></p>
 
 <p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Maus auf das MicDeck-Symbol im Panel, Menü mit Pegel, Klick öffnet MicDeck, Rauschminderung einschalten, Einstellungen öffnen"></p>
 
@@ -22,7 +22,7 @@ DJI hat für das Mic Mini keine Linux-App. MicDeck füllt die Lücke: Es liest d
 | Datei | Für | So geht's |
 |---|---|---|
 | `MicDeck_…_amd64.AppImage` | jede Distribution | ausführbar machen (Rechtsklick → Eigenschaften → Zugriffsrechte, oder `chmod +x`), doppelklicken |
-| `MicDeck-….x86_64.rpm` | Fedora, openSUSE | `sudo dnf install ./MicDeck-*.rpm` |
+| `MicDeck-….x86_64.rpm` | Fedora, openSUSE | Fedora: `sudo dnf install ./MicDeck-*.rpm`<br>openSUSE: `sudo zypper install --allow-unsigned-rpm ./MicDeck-*.rpm` |
 | `MicDeck_…_amd64.deb` | Ubuntu, Linux Mint, Debian | `sudo apt install ./MicDeck_*.deb` |
 
 Dann Empfänger einstecken und MicDeck starten. Beim ersten Start zeigt eine Karte **Einrichtung**, was noch fehlt, mit je einem Knopf:
@@ -32,7 +32,7 @@ Dann Empfänger einstecken und MicDeck starten. Beim ersten Start zeigt eine Kar
 - **Panel-Symbol** (Cinnamon): setzt das MicDeck-Applet neben die Symbolleiste.
 - **Startmenü** (AppImage): nimmt MicDeck ins Menü auf, damit du die Datei nicht suchen musst.
 
-Braucht PipeWire (auf aktuellen Distributionen Standard) und für die AppImage glibc 2.39 oder neuer (Ubuntu 24.04, Mint 22, Fedora 40, Debian 13 und neuer).
+Braucht PipeWire (auf aktuellen Distributionen Standard) und für alle drei Dateien glibc 2.39 oder neuer (Ubuntu 24.04, Mint 22, Fedora 40, Debian 13, openSUSE Tumbleweed und neuer). Startet die AppImage unter Ubuntu 24.04 oder Mint 22 nicht, fehlt meist FUSE 2: `sudo apt install libfuse2t64`.
 
 **Du bist ein entspannter Typ oder ein entspanntes Girl?** Dann gib einfach diesen Prompt an deinen KI-Agenten (z. B. Claude Code oder Codex auf deinem PC). Er schaut nach, was schon da ist und was fehlt, und fragt dich bei allem, was er ändern will.
 
@@ -47,7 +47,7 @@ Prüfe zuerst nur und frag mich vor jeder Änderung:
 6. Sag mir am Ende, woran ich sehe, dass alles grün ist.
 ```
 
-**Selbst bauen und entwickeln (für Bastler):** Rust ab 1.90, Node.js mit pnpm, clang und die Entwicklungspakete für WebKitGTK 4.1, librsvg, libxdo und PipeWire (Fedora: `sudo dnf install webkit2gtk4.1-devel librsvg2-devel libxdo-devel pipewire-devel clang rust cargo nodejs`), dann im Projektordner:
+**Selbst bauen und entwickeln (für Bastler):** Rust ab 1.90, Node.js mit pnpm, clang und die Entwicklungspakete für WebKitGTK 4.1, librsvg, libxdo und PipeWire (Fedora: `sudo dnf install webkit2gtk4.1-devel librsvg2-devel libxdo-devel pipewire-devel clang rust cargo nodejs`; Ubuntu/Debian: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang pkg-config libxdo-dev libssl-dev patchelf file rpm`, Rust über [rustup](https://rustup.rs)), dann im Projektordner:
 
 ```bash
 pnpm -C app install
@@ -134,6 +134,25 @@ sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=2ca3
 </details>
 
 <details>
+<summary><b>🗑️ Deinstallieren</b></summary>
+
+Zuerst das Symbol aus dem Panel nehmen (Rechtsklick → Entfernen), dann:
+
+- **RPM oder DEB:** Das Paket heißt `mic-deck`. `sudo dnf remove mic-deck` (Fedora), `sudo zypper remove mic-deck` (openSUSE) oder `sudo apt remove mic-deck` (Ubuntu, Mint, Debian). Damit verschwinden auch udev-Regel und Panel-Applet.
+- **AppImage:** Datei löschen und das, was die Karte „Einrichtung“ angelegt hat:
+
+```bash
+rm -f ~/.local/share/applications/micdeck.desktop ~/.local/share/icons/hicolor/128x128/apps/micdeck.png
+rm -rf ~/.local/share/cinnamon/applets/micdeck@hendrik4k
+rm -f ~/.config/autostart/micdeck.desktop
+sudo rm -f /etc/udev/rules.d/70-micdeck.rules
+```
+
+Einstellungen und eigene Gerätebilder bleiben in `~/.config/micdeck/`, das Geräte-Protokoll in `~/.local/state/micdeck/`; lösch die Ordner mit, wenn nichts übrig bleiben soll. Beim Paket bleibt nach „Beim Anmelden starten“ außerdem `~/.config/autostart/micdeck.desktop` liegen (vorher ausschalten oder die Datei löschen).
+
+</details>
+
+<details>
 <summary><b>🔒 Datenschutz</b></summary>
 
 Keine Konten, keine Cloud, keine Telemetrie. Der Ton wird nur für die Pegelanzeige und den Mikrofontest im Arbeitsspeicher verarbeitet und nie gespeichert oder verschickt. Auf das Gerät schreibt MicDeck nur Einstellungen, die du selbst umschaltest, und nie Firmware.
@@ -168,7 +187,7 @@ crates/usb-link       USB: Hotplug, Rechte, Statusdaten lesen, Einstellungen sch
 crates/audio-pw       PipeWire: Eingänge, Standard-Mikrofon, stumm, Pegelmessung
 app/src-tauri         Tauri-App, Panel, D-Bus-Schnittstelle fürs Applet, Diktat
 app/src               Oberfläche (Svelte 5 + TypeScript)
-packaging/            udev-Regel, Cinnamon-Applet
+packaging/            udev-Regel, Cinnamon-Applet, Menüeintrag, Paket-Skripte
 docs/                 Protokoll, Bilder
 ```
 

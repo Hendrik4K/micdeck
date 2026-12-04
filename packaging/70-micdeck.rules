@@ -3,5 +3,8 @@
 # no extra group, other users and remote logins get no access.
 #
 # The file number must stay below 73 so systemd-logind's "uaccess" tag applies.
-# Remove the file to undo: sudo rm /etc/udev/rules.d/70-micdeck.rules
+# Where it lives: the RPM/DEB package installs it as
+# /usr/lib/udev/rules.d/70-micdeck.rules (removing the package removes it);
+# MicDeck's setup card (AppImage) writes /etc/udev/rules.d/70-micdeck.rules.
+# To undo the latter: sudo rm /etc/udev/rules.d/70-micdeck.rules
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2ca3", ATTR{idProduct}=="4011", TAG+="uaccess"

@@ -102,15 +102,25 @@ fn install_rule() -> Result<(), String> {
     let mut child = Command::new("pkexec")
         .args(["/bin/sh", "-c", &script])
         .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| tr(format!("pkexec lässt sich nicht starten: {e}"), format!("cannot run pkexec: {e}")))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(RULE.as_bytes()).map_err(|e| e.to_string())?;
+    // Always wait for pkexec, even if it closed its input early.
+    let written = child.stdin.take().map(|mut stdin| stdin.write_all(RULE.as_bytes()));
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if !stderr.trim().is_empty() {
+        log::info!("pkexec: {}", stderr.trim());
     }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    match status.code() {
-        Some(0) => Ok(()),
-        // 126: the password dialog was closed; 127: not authorized.
+    match out.status.code() {
+        Some(0) if !matches!(written, Some(Err(_))) => Ok(()),
+        // 126: the password dialog was closed; 127: not authorized, or no
+        // polkit agent runs that could ask.
+        Some(127) if stderr.contains("authentication agent") => Err(tr(
+            "Kein Passwort-Dialog verfügbar (polkit-Agent fehlt). Die Regel lässt sich per Terminal einrichten, siehe README.",
+            "No password dialog available (polkit agent missing). The rule can be installed in a terminal, see the README.",
+        )
+        .into()),
         Some(126 | 127) => Err(tr("Abgebrochen.", "Cancelled.").into()),
         _ => Err(tr("Die USB-Regel ließ sich nicht einrichten.", "Could not set up the USB rule.").into()),
     }
@@ -123,8 +133,7 @@ fn is_cinnamon() -> bool {
 }
 
 fn applet_installed() -> bool {
-    let system = Path::new("/usr/share/cinnamon/applets").join(APPLET_UUID);
-    system.exists() || user_applet_dir().is_some_and(|d| d.exists())
+    system_applet_dir().exists() || user_applet_dir().is_some_and(|d| d.exists())
 }
 
 fn user_applet_dir() -> Option<PathBuf> {
@@ -143,6 +152,42 @@ fn enabled_applets() -> Option<Vec<String>> {
     out.status.success().then(|| parse_list(&String::from_utf8_lossy(&out.stdout)))
 }
 
+fn system_applet_dir() -> PathBuf {
+    Path::new("/usr/share/cinnamon/applets").join(APPLET_UUID)
+}
+
+/// Keeps the user's copy of the applet in step with this MicDeck: rewritten
+/// when it differs (MicDeck was updated), removed once a package brings the
+/// applet to /usr/share (the old copy would hide the packaged one).
+fn refresh_user_applet() {
+    let Some(dir) = user_applet_dir().filter(|d| d.exists()) else { return };
+    if system_applet_dir().exists() {
+        log::info!("removing the old applet copy in {}, the package brings one", dir.display());
+        if let Err(e) = fs::remove_dir_all(&dir) {
+            log::warn!("cannot remove {}: {e}", dir.display());
+        }
+        return;
+    }
+    let stale = APPLET_FILES.iter().any(|(name, bytes)| fs::read(dir.join(name)).ok().as_deref() != Some(*bytes));
+    if stale {
+        log::info!("updating the applet in {}", dir.display());
+        if let Err(e) = write_applet(&dir) {
+            log::warn!("cannot update the applet: {e}");
+        }
+    }
+}
+
+fn write_applet(dir: &Path) -> Result<(), String> {
+    for (name, bytes) in APPLET_FILES {
+        let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn applet_enabled() -> bool {
     applet_installed() && enabled_applets().is_some_and(|list| list.iter().any(|e| e.contains(APPLET_UUID)))
 }
@@ -152,14 +197,7 @@ fn applet_enabled() -> bool {
 /// to the system tray.
 fn add_applet() -> Result<(), String> {
     if !applet_installed() {
-        let dir = user_applet_dir().ok_or("no home folder")?;
-        for (name, bytes) in APPLET_FILES {
-            let path = dir.join(name);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        }
+        write_applet(&user_applet_dir().ok_or("no home folder")?)?;
     }
     let list = enabled_applets()
         .ok_or_else(|| tr("Die Panel-Einstellungen lassen sich nicht lesen.", "Cannot read the panel settings."))?;
@@ -202,8 +240,14 @@ fn parse_list(text: &str) -> Vec<String> {
 
 // ---- Start menu (AppImage) ----
 
+/// The AppImage file MicDeck runs from. `APPIMAGE` alone isn't proof: a
+/// program started from inside another AppImage inherits it, so MicDeck must
+/// also run from that AppImage's mount point (`APPDIR`).
 fn appimage() -> Option<PathBuf> {
-    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_absolute())
+    let image = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_absolute())?;
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from)?;
+    let exe = std::env::current_exe().ok()?;
+    exe.starts_with(&appdir).then_some(image)
 }
 
 fn menu_entry_path() -> Option<PathBuf> {
@@ -219,7 +263,47 @@ fn add_menu_entry() -> Result<(), String> {
     let entry = desktop_entry(&image);
     let path = menu_entry_path().ok_or("no home folder")?;
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(path, entry).map_err(|e| e.to_string())
+    crate::settings::write_atomic(&path, entry.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// The AppImage's own menu entry follows the file when it is renamed or
+/// moved; once MicDeck runs from a package, an entry pointing at an AppImage
+/// that no longer exists goes away (the package brings its own).
+fn refresh_menu_entry() {
+    let Some(path) = menu_entry_path() else { return };
+    let Ok(current) = fs::read_to_string(&path) else { return };
+    match appimage() {
+        Some(image) => {
+            let entry = desktop_entry(&image);
+            if crate::settings::exec_line(&current) != crate::settings::exec_line(&entry) {
+                log::info!("menu entry now starts {}", image.display());
+                if let Err(e) = crate::settings::write_atomic(&path, entry.as_bytes()) {
+                    log::warn!("cannot update the menu entry: {e}");
+                }
+            }
+        }
+        None => {
+            let target = crate::settings::exec_line(&current)
+                .and_then(|l| l.strip_prefix("Exec=\""))
+                .and_then(|l| l.split('"').next())
+                // Undo `desktop_quote` well enough for a plain path.
+                .map(|p| p.replace('\\', "").replace("%%", "%"));
+            if target.is_some_and(|t| t.ends_with(".AppImage") && !Path::new(&t).exists()) {
+                log::info!("removing the menu entry of an AppImage that is gone");
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+}
+
+/// Runs at every start of the live app: keeps what setup created earlier
+/// pointing at this MicDeck (applet copy, menu entry, autostart).
+pub fn refresh() {
+    refresh_user_applet();
+    refresh_menu_entry();
+    if crate::settings::AUTOSTART_AVAILABLE {
+        crate::settings::refresh_autostart();
+    }
 }
 
 fn desktop_entry(image: &Path) -> String {

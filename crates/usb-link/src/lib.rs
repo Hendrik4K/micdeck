@@ -12,14 +12,17 @@
 mod sysfs;
 
 use std::collections::HashMap;
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dji_protocol::packet::{self, Dialect};
 use dji_protocol::{DeviceModel, DeviceStatus};
+use futures_lite::Stream;
 use micdeck_core::device_settings::writable;
 use micdeck_core::lang::tr;
 use micdeck_core::{LinkState, UsbEvent, UsbReceiver, WritePhase, WriteReport, DJI_VENDOR_ID};
@@ -35,7 +38,20 @@ pub type Sink = Arc<dyn Fn(UsbEvent) + Send + Sync>;
 /// How often a refused or failed open is retried. Covers a udev rule being
 /// installed or another program releasing the interface while MicDeck runs.
 const RETRY_BLOCKED: Duration = Duration::from_secs(3);
+/// After this many quick retries of a refused open, retry slowly.
+const BLOCKED_FAST_TRIES: u32 = 5;
+const RETRY_BLOCKED_SLOW: Duration = Duration::from_secs(30);
 const RETRY_FAILED_MAX: Duration = Duration::from_secs(30);
+/// A session open this long counts as healthy even without a decoded frame.
+const HEALTHY_AFTER: Duration = Duration::from_secs(30);
+/// The receiver streams heartbeats at ~10 Hz (see PROTOCOL.md); this much
+/// silence after the first frame means the link is dead.
+const FRAME_WATCHDOG: Duration = Duration::from_secs(10);
+/// Stalls in a row (without a frame in between) before the session gives up.
+const MAX_STALLS: u32 = 3;
+const READ_TRANSFERS: usize = 4;
+/// How long a finished actor keeps answering queued writes.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_millis(500);
 /// How long the receiver gets to acknowledge a command.
@@ -103,10 +119,12 @@ enum Msg {
     ScanDone,
     Link { id: DeviceId, generation: u64, link: LinkState },
     Ended { id: DeviceId, generation: u64, reason: EndReason },
+    /// The session decoded its first frame.
+    Healthy { id: DeviceId, generation: u64 },
     Write { key: String, request: WriteRequest },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum EndReason {
     Stopped,
     Gone,
@@ -127,6 +145,43 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
 }
 
+/// Wait before reopening after `failures` failed sessions in a row.
+fn failure_backoff(failures: u32) -> Duration {
+    Duration::from_secs(1 << failures.min(5)).min(RETRY_FAILED_MAX)
+}
+
+/// Wait before reopening after `attempts` refused opens in a row.
+fn blocked_backoff(attempts: u32) -> Duration {
+    if attempts <= BLOCKED_FAST_TRIES {
+        RETRY_BLOCKED
+    } else {
+        RETRY_BLOCKED_SLOW
+    }
+}
+
+/// Log level for a session end: loud only when the reason changed.
+fn end_log_level(previous: Option<&EndReason>, reason: &EndReason) -> log::Level {
+    match reason {
+        EndReason::Stopped => log::Level::Info,
+        _ if previous == Some(reason) => log::Level::Debug,
+        EndReason::Gone => log::Level::Info,
+        _ => log::Level::Warn,
+    }
+}
+
+/// True when frames had been arriving but stopped for too long.
+fn frames_stalled(last_frame: Option<Instant>, now: Instant) -> bool {
+    last_frame.is_some_and(|at| now.saturating_duration_since(at) >= FRAME_WATCHDOG)
+}
+
+/// Keeps `READ_TRANSFERS` reads of `request_len` bytes queued on `ep`.
+fn submit_reads(ep: &mut Endpoint<Bulk, In>, request_len: usize) {
+    while ep.pending() < READ_TRANSFERS {
+        let buffer = ep.allocate(request_len);
+        ep.submit(buffer);
+    }
+}
+
 /// A step of `request` without a command behind it.
 fn report(request: &WriteRequest, phase: WritePhase) -> WriteReport {
     WriteReport {
@@ -143,16 +198,37 @@ fn report(request: &WriteRequest, phase: WritePhase) -> WriteReport {
 // ---------------------------------------------------------------------------
 // Bus watching
 
+/// Wakes the hotplug thread when the watch has news.
+struct Unpark(thread::Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
 fn watch_bus(tx: &Sender<Msg>, sink: &Sink, stop: &AtomicBool) {
     match nusb::watch_devices() {
         Ok(watch) => {
             // List after creating the watch so a device plugged in between the
             // two is not missed; the supervisor ignores duplicates.
             scan(tx);
-            for event in futures_lite::stream::block_on(watch) {
+            let waker = Waker::from(Arc::new(Unpark(thread::current())));
+            let mut cx = Context::from_waker(&waker);
+            let mut watch = pin!(watch);
+            loop {
                 if stop.load(Ordering::Relaxed) {
                     return;
                 }
+                let event = match watch.as_mut().poll_next(&mut cx) {
+                    Poll::Ready(Some(event)) => event,
+                    Poll::Ready(None) => break,
+                    // Wake up now and then to notice `stop` on a quiet bus.
+                    Poll::Pending => {
+                        thread::park_timeout(TICK);
+                        continue;
+                    }
+                };
                 let msg = match event {
                     HotplugEvent::Connected(info) if is_dji(&info) => Msg::Connected(info),
                     HotplugEvent::Connected(_) => continue,
@@ -223,7 +299,14 @@ struct Tracked {
     /// Setting changes for the running actor.
     actor_writes: Option<Sender<WriteRequest>>,
     retry_at: Option<Instant>,
+    /// Failed sessions in a row; reset once a session decodes a frame.
     failures: u32,
+    /// Refused opens (permission, busy) in a row; reset once one opens.
+    blocked: u32,
+    /// Why the last session ended, to log repeats quietly.
+    last_end: Option<EndReason>,
+    /// When the running session opened the interface.
+    opened_at: Option<Instant>,
 }
 
 struct Supervisor {
@@ -283,11 +366,20 @@ impl Supervisor {
             }
             Msg::Link { id, generation, link } => {
                 if let Some(t) = self.devices.get_mut(&id).filter(|t| t.generation == generation) {
+                    // `failures` is only reset by Healthy: opening alone
+                    // proves little if the first read fails.
                     if link == LinkState::Open {
-                        t.failures = 0;
+                        t.blocked = 0;
+                        t.opened_at = Some(Instant::now());
                     }
                     t.receiver.link = link;
                     (self.sink)(UsbEvent::Receiver(t.receiver.clone()));
+                }
+            }
+            Msg::Healthy { id, generation } => {
+                if let Some(t) = self.devices.get_mut(&id).filter(|t| t.generation == generation) {
+                    t.failures = 0;
+                    t.last_end = None;
                 }
             }
             Msg::Write { key, request } => {
@@ -305,23 +397,36 @@ impl Supervisor {
                 };
                 t.actor_stop = None;
                 t.actor_writes = None;
-                log::info!("link to {} ended: {reason:?}", t.receiver.key);
+                if t.opened_at.take().is_some_and(|at| at.elapsed() >= HEALTHY_AFTER) {
+                    t.failures = 0;
+                }
+                let level = end_log_level(t.last_end.as_ref(), &reason);
+                log::log!(level, "link to {} ended: {reason:?}", t.receiver.key);
+                t.last_end = Some(reason.clone());
+                let now = Instant::now();
                 let link = match reason {
                     EndReason::Stopped => return,
-                    // The hotplug event that removes the device follows shortly.
-                    EndReason::Gone => return,
+                    // Usually unplugged, and the hotplug removal drops this
+                    // entry first. After a reset or resume no removal comes,
+                    // so retry like a failure.
+                    EndReason::Gone => {
+                        t.failures += 1;
+                        t.retry_at = Some(now + failure_backoff(t.failures));
+                        LinkState::Opening
+                    }
                     EndReason::PermissionDenied => {
-                        t.retry_at = Some(Instant::now() + RETRY_BLOCKED);
+                        t.blocked += 1;
+                        t.retry_at = Some(now + blocked_backoff(t.blocked));
                         LinkState::PermissionDenied
                     }
                     EndReason::Busy => {
-                        t.retry_at = Some(Instant::now() + RETRY_BLOCKED);
+                        t.blocked += 1;
+                        t.retry_at = Some(now + blocked_backoff(t.blocked));
                         LinkState::Busy
                     }
                     EndReason::Failed(message) => {
                         t.failures += 1;
-                        let backoff = Duration::from_secs(1 << t.failures.min(5)).min(RETRY_FAILED_MAX);
-                        t.retry_at = Some(Instant::now() + backoff);
+                        t.retry_at = Some(now + failure_backoff(t.failures));
                         LinkState::Failed { message }
                     }
                 };
@@ -371,6 +476,9 @@ impl Supervisor {
                 actor_writes: None,
                 retry_at: model.map(|_| Instant::now()),
                 failures: 0,
+                blocked: 0,
+                last_end: None,
+                opened_at: None,
             },
         );
     }
@@ -460,6 +568,29 @@ impl Actor {
     fn run(self) {
         let reason = self.session();
         let _ = self.tx.send(Msg::Ended { id: self.id, generation: self.generation, reason });
+        self.reject_queued();
+    }
+
+    /// Answers writes still queued for this session. The supervisor drops
+    /// its sender when it handles `Ended`, which ends the loop; writes it
+    /// forwarded up to then are all answered here.
+    fn reject_queued(&self) {
+        while let Ok(request) = self.writes.recv_timeout(DRAIN_TIMEOUT) {
+            let reason = tr("Keine Verbindung zum Empfänger.", "No connection to the receiver.").into();
+            self.emit(report(&request, WritePhase::Rejected { reason }));
+        }
+    }
+
+    /// Clears a stalled IN endpoint and restarts its reads.
+    fn recover_stall(ep: &mut Endpoint<Bulk, In>, request_len: usize) -> Result<(), String> {
+        ep.cancel_all();
+        while ep.pending() > 0 && ep.wait_next_complete(Duration::from_millis(200)).is_some() {}
+        if ep.pending() > 0 {
+            return Err("transfers did not return".into());
+        }
+        ep.clear_halt().wait().map_err(|e| e.to_string())?;
+        submit_reads(ep, request_len);
+        Ok(())
     }
 
     fn open_failed(e: &nusb::Error) -> EndReason {
@@ -525,6 +656,10 @@ impl Actor {
         *seq = seq.wrapping_add(1).max(1);
         let done = out.transfer_blocking(Buffer::from(command), OUT_TIMEOUT);
         if let Err(e) = done.status {
+            if matches!(e, TransferError::Stall) {
+                // So the next command can go out.
+                let _ = out.clear_halt().wait().inspect_err(|e| log::warn!("{}: clear halt failed ({e})", self.key));
+            }
             let message = tr(format!("Senden fehlgeschlagen ({e})"), format!("Sending failed ({e})"));
             self.emit(flight.report(WritePhase::Failed { message }));
             return None;
@@ -593,19 +728,25 @@ impl Actor {
 
         let mps = ep.max_packet_size().max(1);
         let request_len = 512usize.div_ceil(mps) * mps;
-        for _ in 0..4 {
-            let buffer = ep.allocate(request_len);
-            ep.submit(buffer);
-        }
+        submit_reads(&mut ep, request_len);
 
         let mut pending = Vec::with_capacity(1024);
         let mut status = DeviceStatus::disconnected(self.model.id());
         let mut dialect = None;
         let mut seq: u16 = 1;
         let mut flight: Option<InFlight> = None;
+        let mut last_frame: Option<Instant> = None;
+        let mut healthy = false;
+        let mut stalls = 0u32;
         let reason = loop {
             if self.stop.load(Ordering::Relaxed) {
                 break EndReason::Stopped;
+            }
+            // Still enumerated but silent: let the supervisor reopen it.
+            if frames_stalled(last_frame, Instant::now()) {
+                break EndReason::Failed(
+                    tr("Der Empfänger sendet keine Daten mehr.", "The receiver stopped sending data.").into(),
+                );
             }
             if flight.is_none()
                 && let Ok(request) = self.writes.try_recv()
@@ -623,11 +764,17 @@ impl Actor {
                     pending.extend_from_slice(&done.buffer[..n]);
                     while let Some(frame) = packet::take_frame(&mut pending) {
                         log::trace!("{} frame {:02x?}", self.key, frame);
+                        last_frame = Some(Instant::now());
+                        stalls = 0;
                         if let Some(d) = packet::heartbeat_dialect(&frame) {
                             dialect = Some(d);
                         }
                         let decoded = self.model.decode(&status, &frame);
                         if let Some(next) = &decoded {
+                            if !healthy {
+                                healthy = true;
+                                let _ = self.tx.send(Msg::Healthy { id: self.id, generation: self.generation });
+                            }
                             status = next.clone();
                             (self.sink)(UsbEvent::Telemetry { key: self.key.clone(), status: status.clone() });
                         }
@@ -637,6 +784,18 @@ impl Actor {
                     ep.submit(done.buffer);
                 }
                 Err(TransferError::Disconnected) => break EndReason::Gone,
+                Err(TransferError::Stall) if stalls < MAX_STALLS => {
+                    stalls += 1;
+                    log::warn!("{}: read endpoint stalled, clearing halt ({stalls}/{MAX_STALLS})", self.key);
+                    // A partial frame from before the stall can't be continued.
+                    pending.clear();
+                    if let Err(e) = Self::recover_stall(&mut ep, request_len) {
+                        break EndReason::Failed(tr(
+                            format!("Lesefehler (Endpunkt blockiert: {e})"),
+                            format!("Read error (endpoint stalled: {e})"),
+                        ));
+                    }
+                }
                 Err(e) => break EndReason::Failed(tr(format!("Lesefehler ({e})"), format!("Read error ({e})"))),
             }
         };
@@ -655,5 +814,56 @@ impl Actor {
             let _ = device.attach_kernel_driver(self.model.interface());
         }
         reason
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_backoff_doubles_up_to_the_cap() {
+        assert_eq!(failure_backoff(1), Duration::from_secs(2));
+        assert_eq!(failure_backoff(2), Duration::from_secs(4));
+        assert_eq!(failure_backoff(4), Duration::from_secs(16));
+        assert_eq!(failure_backoff(5), RETRY_FAILED_MAX);
+        assert_eq!(failure_backoff(u32::MAX), RETRY_FAILED_MAX);
+    }
+
+    #[test]
+    fn blocked_backoff_slows_down_after_a_few_tries() {
+        for attempt in 1..=BLOCKED_FAST_TRIES {
+            assert_eq!(blocked_backoff(attempt), RETRY_BLOCKED);
+        }
+        assert_eq!(blocked_backoff(BLOCKED_FAST_TRIES + 1), RETRY_BLOCKED_SLOW);
+        assert_eq!(blocked_backoff(u32::MAX), RETRY_BLOCKED_SLOW);
+    }
+
+    #[test]
+    fn repeated_end_reasons_log_quietly() {
+        let denied = EndReason::PermissionDenied;
+        assert_eq!(end_log_level(None, &denied), log::Level::Warn);
+        assert_eq!(end_log_level(Some(&denied), &denied), log::Level::Debug);
+        assert_eq!(end_log_level(Some(&EndReason::Busy), &denied), log::Level::Warn);
+
+        let failed = EndReason::Failed("x".into());
+        assert_eq!(end_log_level(Some(&failed), &failed), log::Level::Debug);
+        assert_eq!(end_log_level(Some(&failed), &EndReason::Failed("y".into())), log::Level::Warn);
+
+        assert_eq!(end_log_level(None, &EndReason::Gone), log::Level::Info);
+        assert_eq!(end_log_level(Some(&EndReason::Gone), &EndReason::Gone), log::Level::Debug);
+        assert_eq!(end_log_level(Some(&EndReason::Stopped), &EndReason::Stopped), log::Level::Info);
+    }
+
+    #[test]
+    fn watchdog_only_fires_after_frames_stopped() {
+        let now = Instant::now();
+        // Never saw a frame: never fires.
+        assert!(!frames_stalled(None, now));
+        assert!(!frames_stalled(Some(now), now));
+        assert!(!frames_stalled(Some(now), now + FRAME_WATCHDOG - Duration::from_millis(1)));
+        assert!(frames_stalled(Some(now), now + FRAME_WATCHDOG));
+        // A frame stamped after `now` (clock read order) doesn't panic.
+        assert!(!frames_stalled(Some(now + Duration::from_secs(1)), now));
     }
 }

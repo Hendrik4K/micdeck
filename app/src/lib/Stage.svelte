@@ -153,10 +153,10 @@
   }
 </script>
 
-<section class="stage level-{verdict.level}" aria-live="polite">
+<section class="stage level-{verdict.level}">
   <div class="status">
     <p class="kicker">{t("Dein", "Your")} {snapshot.receiver?.name ?? "DJI Mic Mini"}</p>
-    <h1 class:long={verdict.title.length > 15}>{verdict.title}</h1>
+    <h1 class:long={verdict.title.length > 15} aria-live="polite">{verdict.title}</h1>
 
     <ul class="units" bind:this={unitsEl}>
       <li>

@@ -23,7 +23,15 @@ pub struct Settings {
     /// The jack input (`node.name`) last picked with a click on „Klinke“.
     pub jack_input: Option<String>,
     /// The language picked with the flags; `None` follows the system.
+    /// A value this version doesn't know (from a newer one) counts as `None`
+    /// instead of throwing the whole file away.
+    #[serde(deserialize_with = "lenient_language")]
     pub language: Option<Lang>,
+}
+
+fn lenient_language<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Lang>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 /// One of MicDeck's own settings, as the window and the panel menu name it.
@@ -107,8 +115,15 @@ pub fn save(settings: &Settings) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string_pretty(settings).map_err(io::Error::other)?)?;
+    write_atomic(&path, serde_json::to_string_pretty(settings).map_err(io::Error::other)?.as_bytes())
+}
+
+/// Writes `path` through a temporary file, so a crash never leaves half a
+/// file behind.
+pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    fs::write(&tmp, bytes)?;
     fs::rename(tmp, path)
 }
 
@@ -132,8 +147,9 @@ pub(crate) fn desktop_quote(path: &str) -> String {
         out.push(c);
     }
     out.push('"');
-    // The whole value is unescaped once more for `\\` when read.
-    out.replace('\\', "\\\\")
+    // The whole value is unescaped once more for `\\` when read, and `%`
+    // starts a field code (`%f`, `%u`) unless doubled.
+    out.replace('\\', "\\\\").replace('%', "%%")
 }
 
 pub fn set_autostart(on: bool) -> io::Result<()> {
@@ -144,6 +160,33 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
             other => other,
         };
     }
+    let entry = autostart_entry()?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    write_atomic(&path, entry.as_bytes())
+}
+
+/// Points an existing autostart entry at the program running now, e.g.
+/// after the AppImage was renamed or MicDeck moved to a package.
+pub fn refresh_autostart() {
+    let Some(path) = autostart_path() else { return };
+    let Ok(current) = fs::read_to_string(&path) else { return };
+    let Ok(entry) = autostart_entry() else { return };
+    if exec_line(&current) != exec_line(&entry) {
+        log::info!("autostart now starts {}", exec_line(&entry).unwrap_or_default());
+        if let Err(e) = write_atomic(&path, entry.as_bytes()) {
+            log::warn!("cannot update autostart: {e}");
+        }
+    }
+}
+
+/// The `Exec=` line of a desktop entry.
+pub(crate) fn exec_line(entry: &str) -> Option<&str> {
+    entry.lines().find(|l| l.starts_with("Exec="))
+}
+
+fn autostart_entry() -> io::Result<String> {
     // The AppImage file itself, not its temporary mount point.
     let exe = crate::setup::launcher()?;
     let comment = lang::tr(
@@ -161,10 +204,7 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
          X-GNOME-Autostart-enabled=true\n",
         desktop_quote(&exe.to_string_lossy()),
     );
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(path, entry)
+    Ok(entry)
 }
 
 #[cfg(test)]
@@ -177,6 +217,16 @@ mod tests {
         assert_eq!(desktop_quote("/opt/My Apps/micdeck"), "\"/opt/My Apps/micdeck\"");
         // `$` gets a backslash, which itself is doubled for the file format.
         assert_eq!(desktop_quote("/a$b"), "\"/a\\\\$b\"");
+        assert_eq!(desktop_quote("/apps/100%/micdeck"), "\"/apps/100%%/micdeck\"");
+    }
+
+    #[test]
+    fn an_unknown_language_keeps_the_other_settings() {
+        let s: Settings = serde_json::from_str(r#"{"dockMute":true,"language":"fr"}"#).unwrap();
+        assert!(s.dock_mute);
+        assert_eq!(s.language, None);
+        let s: Settings = serde_json::from_str(r#"{"language":"en"}"#).unwrap();
+        assert_eq!(s.language, Some(Lang::En));
     }
 
     #[test]

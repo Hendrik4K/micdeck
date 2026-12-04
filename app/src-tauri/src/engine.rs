@@ -75,6 +75,8 @@ enum Msg {
     Restart,
     /// Start over with an empty state (demo scenario change).
     Reset,
+    /// The language changed: have texts built elsewhere sent again.
+    RefreshTexts,
 }
 
 trait MeterControl: Send {
@@ -84,6 +86,8 @@ trait MeterControl: Send {
     fn start_mic_test(&self, node_name: String) -> bool;
     fn stop_mic_test(&self);
     fn write_setting(&self, key: String, request: WriteRequest);
+    /// Send texts again in the current language.
+    fn refresh_texts(&self) {}
 }
 
 struct LiveAdapters {
@@ -111,6 +115,10 @@ impl MeterControl for LiveAdapters {
 
     fn write_setting(&self, key: String, request: WriteRequest) {
         self.usb.write_setting(key, request);
+    }
+
+    fn refresh_texts(&self) {
+        self.audio.refresh_texts();
     }
 }
 
@@ -180,6 +188,11 @@ impl Engine {
 
     pub fn set_meter_wanted(&self, wanted: bool) {
         let _ = self.tx.send(Msg::Input(Input::MeterWanted(wanted)));
+    }
+
+    /// After a language switch.
+    pub fn refresh_texts(&self) {
+        let _ = self.tx.send(Msg::RefreshTexts);
     }
 }
 
@@ -266,6 +279,7 @@ fn run(
                 }
             }
             Ok(Msg::MicTestStop) => control.stop_mic_test(),
+            Ok(Msg::RefreshTexts) => control.refresh_texts(),
             Ok(Msg::Restart) => match state.restart_target(now()) {
                 Ok((key, value)) if !simulated => {
                     log::info!("restarting receiver {key}");

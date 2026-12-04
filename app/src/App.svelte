@@ -41,6 +41,7 @@
   /** Folded up during a page change: frame and tab end at the bar. */
   let folded = $state(false);
   let observer: ResizeObserver | undefined;
+  let observedPanel: HTMLElement | null = null;
 
   async function measureFrame() {
     await tick();
@@ -77,10 +78,17 @@
     } else {
       tab = null;
     }
-    observer?.disconnect();
-    observer = new ResizeObserver(() => measureFrame());
-    observer.observe(header);
-    if (panel) observer.observe(panel);
+    // One observer for good: a new one reports at once, which would
+    // measure again, create the next one, and so on every frame.
+    if (!observer) {
+      observer = new ResizeObserver(() => measureFrame());
+      observer.observe(header);
+    }
+    if (panel !== observedPanel) {
+      if (observedPanel) observer.unobserve(observedPanel);
+      if (panel) observer.observe(panel);
+      observedPanel = panel;
+    }
   }
   $effect(() => {
     void page;
@@ -100,7 +108,7 @@
       if (!pageEl || !backend) return;
       const zoom = Number(document.documentElement.style.zoom || 1);
       const bottom = pageEl.offsetTop + pageEl.offsetHeight + 22;
-      void backend.fitHeight(Math.ceil(bottom * zoom));
+      backend.fitHeight(Math.ceil(bottom * zoom)).catch(() => {});
     }, 80);
   }
   const ready = $derived(snapshot !== null);
@@ -211,13 +219,19 @@
     return levels.includes("error") ? "error" : levels.includes("warn") ? "warn" : "ok";
   });
 
+  /** Fire and forget, but a failed call shows up in the log, not as an
+   *  unhandled rejection. */
+  const safe = (call: Promise<unknown> | undefined) => {
+    call?.catch((e) => console.error("MicDeck:", e));
+  };
+
   const actions = {
-    toggleMute: () => void backend?.setMuted(!snapshot?.audio.source?.muted),
-    startMicTest: () => void backend?.startMicTest(),
-    stopMicTest: () => void backend?.stopMicTest(),
-    setSetting: (id: string, value: string) => void backend?.setDeviceSetting(id, value),
-    setJack: (nodeName: string) => void backend?.setJackInput(nodeName),
-    restart: () => void backend?.restartReceiver(),
+    toggleMute: () => safe(backend?.setMuted(!snapshot?.audio.source?.muted)),
+    startMicTest: () => safe(backend?.startMicTest()),
+    stopMicTest: () => safe(backend?.stopMicTest()),
+    setSetting: (id: string, value: string) => safe(backend?.setDeviceSetting(id, value)),
+    setJack: (nodeName: string) => safe(backend?.setJackInput(nodeName)),
+    restart: () => safe(backend?.restartReceiver()),
     setImage: async (device: DeviceName, file: File) => {
       if (backend) images = await backend.setDeviceImage(device, file);
     },
@@ -233,12 +247,22 @@
   };
 
   async function setAppSetting(setting: AppSettingName, on: boolean) {
-    if (backend) appSettings = await backend.setAppSetting(setting, on);
+    try {
+      if (backend) appSettings = await backend.setAppSetting(setting, on);
+    } catch (e) {
+      console.error("MicDeck:", e);
+    }
   }
 
   async function setLanguage(language: Lang) {
+    const before = i18n.lang;
     i18n.lang = language;
-    if (backend) appSettings = await backend.setLanguage(language);
+    try {
+      if (backend) appSettings = await backend.setLanguage(language);
+    } catch (e) {
+      i18n.lang = before;
+      console.error("MicDeck:", e);
+    }
   }
 
   // The backend's choice (saved pick or system language) wins.
@@ -255,7 +279,7 @@
     let closed = false;
     const unlisten: Array<() => void> = [];
     const reportVisibility = () => {
-      void backend?.setMeterWanted(document.visibilityState === "visible");
+      safe(backend?.setMeterWanted(document.visibilityState === "visible"));
     };
     const clock = window.setInterval(() => (now = Date.now()), 1000);
     // Below the designed width everything shrinks together instead of
@@ -271,13 +295,22 @@
     (async () => {
       try {
         backend = await connect();
-        unlisten.push(await backend.onSnapshot((s) => (snapshot = s)));
-        unlisten.push(await backend.onLevel((f) => (level = f)));
-        unlisten.push(await backend.onAppSettings((s) => (appSettings = s)));
+        // Listeners registered after the page went away are removed at once.
+        const listen = (u: () => void) => (closed ? u() : unlisten.push(u));
+        listen(
+          await backend.onSnapshot((s) => {
+            snapshot = s;
+            // The backend answers again: an earlier start error is over.
+            failure = null;
+          }),
+        );
+        listen(await backend.onLevel((f) => (level = f)));
+        listen(await backend.onAppSettings((s) => (appSettings = s)));
         snapshot = await backend.initial();
         appSettings = await backend.appSettings();
-        images = await backend.deviceImages();
-        setupSteps = await backend.setupSteps();
+        // Pictures and setup steps are extras: the page works without them.
+        images = await backend.deviceImages().catch(() => images);
+        setupSteps = await backend.setupSteps().catch(() => []);
         const asked = (await backend.startPage()) as Page | null;
         if (asked && PAGES.includes(asked)) page = asked;
         if (closed) return;

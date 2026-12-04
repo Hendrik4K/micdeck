@@ -308,3 +308,26 @@ fn every_scenario_serializes_to_json() {
         assert!(json.contains("\"simulated\":true"), "{}", scenario.slug());
     }
 }
+
+#[test]
+fn another_dji_device_on_a_lower_port_does_not_replace_the_receiver() {
+    use micdeck_core::UsbReceiver;
+    let mut state = state_for(Scenario::Ready, 0);
+    // "demo-1" sorts after "0-1": a DJI camera MicDeck doesn't know.
+    state.apply(
+        Input::Usb(UsbEvent::Receiver(UsbReceiver {
+            key: "0-1".into(),
+            vendor_id: 0x2ca3,
+            product_id: 0x0001,
+            model_name: None,
+            product_string: Some("Some DJI camera".into()),
+            serial: None,
+            interfaces: Vec::new(),
+            alsa_cards: Vec::new(),
+            link: LinkState::Unsupported,
+        })),
+        10,
+    );
+    let snap = state.snapshot(20);
+    assert_eq!(snap.receiver.as_ref().map(|r| r.name.as_str()), Some("DJI Mic Mini"));
+}

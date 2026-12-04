@@ -310,9 +310,14 @@ impl State {
         }
     }
 
-    /// The receiver MicDeck reports on: the first one by USB port.
+    /// The receiver MicDeck reports on: the first known model by USB port,
+    /// else the first DJI device at all. Another DJI device (a camera with a
+    /// microphone, say) on a lower port must not push the Mic Mini aside.
     pub(crate) fn primary(&self) -> Option<&ReceiverEntry> {
-        self.receivers.values().next()
+        self.receivers
+            .values()
+            .find(|r| r.usb.model_name.is_some())
+            .or_else(|| self.receivers.values().next())
     }
 
     /// The audio input belonging to the primary receiver, if PipeWire offers one.

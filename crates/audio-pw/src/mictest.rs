@@ -54,6 +54,20 @@ const DUCK_TIME: Duration = Duration::from_millis(250);
 const PLAYBACK_TAIL: Duration = Duration::from_millis(400);
 /// The capture stream must deliver audio within this time.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Slack on top of the longest take before a recording counts as stuck.
+const RECORDING_SLACK: Duration = Duration::from_secs(1);
+/// Slack on top of a playback's length before it counts as stuck.
+const PLAYBACK_SLACK: Duration = Duration::from_secs(2);
+
+/// Wall-clock limit of a recording, in case the capture stops delivering.
+fn recording_limit() -> Duration {
+    MAX_TAKE + RECORDING_SLACK
+}
+
+/// Wall-clock limit of a playback of `duration_ms`, in case it never runs.
+fn playback_limit(duration_ms: u64) -> Duration {
+    Duration::from_millis(duration_ms) + PLAYBACK_TAIL + PLAYBACK_SLACK
+}
 
 #[derive(Default)]
 struct Capture {
@@ -86,6 +100,7 @@ struct PlayData {
     pos: usize,
     gain: Rc<Cell<f32>>,
     done: Rc<Cell<bool>>,
+    failed: Rc<RefCell<Option<String>>>,
 }
 
 struct Playback {
@@ -93,7 +108,11 @@ struct Playback {
     _listener: StreamListener<PlayData>,
     gain: Rc<Cell<f32>>,
     done: Rc<Cell<bool>>,
+    /// Error or disconnect of the playback stream.
+    failed: Rc<RefCell<Option<String>>>,
     started: Instant,
+    /// Give up after this long (see `playback_limit`).
+    limit: Duration,
     calibrated: bool,
     ducking_since: Option<Instant>,
     done_at: Option<Instant>,
@@ -101,7 +120,7 @@ struct Playback {
 
 enum Phase {
     Listening { since: Instant, first: bool },
-    Recording,
+    Recording { since: Instant },
     Playing(Playback),
 }
 
@@ -148,7 +167,7 @@ impl MicSession {
             "media.type" => "Audio",
             "media.category" => "Capture",
             "media.role" => "Production",
-            "media.name" => "Mikrofontest",
+            "media.name" => tr("Mikrofontest", "Microphone test"),
             "application.name" => "MicDeck",
             "node.name" => "micdeck-mictest",
             "target.object" => target,
@@ -160,10 +179,17 @@ impl MicSession {
         let capture = Rc::new(RefCell::new(Capture { window_max_db: f32::NEG_INFINITY, ..Default::default() }));
         let listener = stream
             .add_local_listener_with_user_data(capture.clone())
-            .state_changed(|_, data, _, new| {
-                if let StreamState::Error(message) = new {
-                    data.borrow_mut().failed = Some(message);
+            .state_changed(|_, data, _, new| match new {
+                StreamState::Error(message) => {
+                    data.borrow_mut().failed.get_or_insert(message);
                 }
+                // The input went away (`node.dont-reconnect`).
+                StreamState::Unconnected => {
+                    data.borrow_mut()
+                        .failed
+                        .get_or_insert_with(|| tr("Das Mikrofon wurde getrennt", "The microphone was disconnected").into());
+                }
+                _ => {}
             })
             .param_changed(|_, data, id, param| {
                 let Some(param) = param else { return };
@@ -250,7 +276,7 @@ impl MicSession {
                     c.start_take();
                     drop(c);
                     self.emit(MicTestState::Recording { max_ms: MAX_TAKE.as_millis() as u64 });
-                    Phase::Recording
+                    Phase::Recording { since: Instant::now() }
                 } else if since.elapsed() > if first { FIRST_LISTEN_TIMEOUT } else { LISTEN_TIMEOUT } {
                     drop(c);
                     let hint = first.then(|| {
@@ -262,12 +288,19 @@ impl MicSession {
                     Phase::Listening { since, first }
                 }
             }
-            Some(Phase::Recording) => {
+            Some(Phase::Recording { since }) => {
                 let mut c = self.capture.borrow_mut();
                 let full = c.take.len() >= c.samples_for(MAX_TAKE);
                 let quiet = c.voice.silence_ms();
                 if !full && quiet < END_SILENCE_MS {
-                    Phase::Recording
+                    if since.elapsed() > recording_limit() {
+                        // Real-time audio would have filled the take by now.
+                        drop(c);
+                        return self.end(Some(
+                            tr("Vom Mikrofon kommt kein Ton mehr an", "The microphone stopped delivering sound").into(),
+                        ));
+                    }
+                    Phase::Recording { since }
                 } else {
                     c.recording = false;
                     let mut take = std::mem::take(&mut c.take);
@@ -282,7 +315,7 @@ impl MicSession {
                     c.window_max_db = f32::NEG_INFINITY;
                     drop(c);
                     let duration_ms = (take.len() / channels.max(1) as usize) as u64 * 1000 / rate.max(1) as u64;
-                    match play(core, take, rate, channels) {
+                    match play(core, take, rate, channels, playback_limit(duration_ms)) {
                         Ok(playback) => {
                             self.emit(MicTestState::Playing { duration_ms });
                             Phase::Playing(playback)
@@ -292,6 +325,20 @@ impl MicSession {
                 }
             }
             Some(Phase::Playing(mut p)) => {
+                let failed = p.failed.borrow_mut().take();
+                let stuck = p.started.elapsed() > p.limit;
+                if failed.is_some() || stuck {
+                    let message = failed.unwrap_or_else(|| {
+                        tr(
+                            "Die Wiedergabe lief nicht – ist ein Ausgabegerät verfügbar?",
+                            "The playback did not run – is an output device available?",
+                        )
+                        .into()
+                    });
+                    // `end` closes the playback and releases the microphone.
+                    self.phase = Some(Phase::Playing(p));
+                    return self.end(Some(message));
+                }
                 let mut c = self.capture.borrow_mut();
                 if !p.calibrated && p.started.elapsed() >= ECHO_CALIBRATION {
                     let echo = c.window_max_db;
@@ -310,7 +357,7 @@ impl MicSession {
                     c.start_take();
                     drop(c);
                     self.emit(MicTestState::Recording { max_ms: MAX_TAKE.as_millis() as u64 });
-                    Phase::Recording
+                    Phase::Recording { since: Instant::now() }
                 } else {
                     if p.done.get() && p.done_at.is_none() {
                         p.done_at = Some(Instant::now());
@@ -362,12 +409,12 @@ impl Drop for MicSession {
     }
 }
 
-fn play(core: &pw::core::CoreRc, samples: Vec<f32>, rate: u32, channels: u32) -> Result<Playback, String> {
+fn play(core: &pw::core::CoreRc, samples: Vec<f32>, rate: u32, channels: u32, limit: Duration) -> Result<Playback, String> {
     let props = properties! {
         "media.type" => "Audio",
         "media.category" => "Playback",
         "media.role" => "Production",
-        "media.name" => "Mikrofontest – Wiedergabe",
+        "media.name" => tr("Mikrofontest – Wiedergabe", "Microphone test – playback"),
         "application.name" => "MicDeck",
         "node.name" => "micdeck-mictest-playback",
     };
@@ -375,9 +422,28 @@ fn play(core: &pw::core::CoreRc, samples: Vec<f32>, rate: u32, channels: u32) ->
         .map_err(|e| tr(format!("Wiedergabe konnte nicht erstellt werden ({e})"), format!("Could not create the playback ({e})")))?;
     let gain = Rc::new(Cell::new(1.0));
     let done = Rc::new(Cell::new(false));
-    let data = PlayData { samples, channels: channels.max(1) as usize, pos: 0, gain: gain.clone(), done: done.clone() };
+    let failed = Rc::new(RefCell::new(None));
+    let data = PlayData {
+        samples,
+        channels: channels.max(1) as usize,
+        pos: 0,
+        gain: gain.clone(),
+        done: done.clone(),
+        failed: failed.clone(),
+    };
     let listener = stream
         .add_local_listener_with_user_data(data)
+        .state_changed(|_, data, _, new| match new {
+            StreamState::Error(message) => {
+                data.failed.borrow_mut().get_or_insert(message);
+            }
+            StreamState::Unconnected => {
+                data.failed
+                    .borrow_mut()
+                    .get_or_insert_with(|| tr("Die Wiedergabe wurde getrennt", "The playback was disconnected").into());
+            }
+            _ => {}
+        })
         .process(|stream, data| {
             let Some(mut buffer) = stream.dequeue_buffer() else { return };
             let stride = 4 * data.channels;
@@ -413,9 +479,23 @@ fn play(core: &pw::core::CoreRc, samples: Vec<f32>, rate: u32, channels: u32) ->
         _listener: listener,
         gain,
         done,
+        failed,
         started: Instant::now(),
+        limit,
         calibrated: false,
         ducking_since: None,
         done_at: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wall_clock_limits() {
+        assert_eq!(recording_limit(), Duration::from_secs(16));
+        assert_eq!(playback_limit(3_000), Duration::from_millis(5_400));
+        assert_eq!(playback_limit(0), Duration::from_millis(2_400));
+    }
 }

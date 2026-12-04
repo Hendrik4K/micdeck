@@ -69,6 +69,7 @@ class MicDeckApplet extends Applet.IconApplet {
         this._path = metadata.path;
         this._state = null;
         this._proxy = null;
+        this._connecting = null;
         this._signals = [];
         this._sentTimer = 0;
         this._openTimer = 0;
@@ -106,27 +107,45 @@ class MicDeckApplet extends Applet.IconApplet {
 
     // ---- D-Bus -------------------------------------------------------------
 
+    // Proxy creation is asynchronous: if MicDeck goes away (or the applet is
+    // removed) before it finishes, the cancellable drops the late callback.
     _connect() {
+        this._cancelConnect();
+        const cancellable = new Gio.Cancellable();
+        this._connecting = cancellable;
         new MicDeckProxy(Gio.DBus.session, BUS, PATH, (proxy, error) => {
+            if (cancellable.is_cancelled() || this._connecting !== cancellable) return;
+            this._connecting = null;
             if (error) {
                 global.logError("MicDeck applet: " + error);
                 return;
             }
+            this._dropProxy();
             this._proxy = proxy;
             this._signals = [
                 proxy.connectSignal("StateChanged", (p, sender, [json]) => this._onState(json)),
                 proxy.connectSignal("Level", (p, sender, [db]) => this._onLevel(db)),
             ];
             proxy.StateRemote((result, err) => {
-                if (!err && result) this._onState(result[0]);
+                if (this._proxy === proxy && !err && result) this._onState(result[0]);
             });
-        });
+        }, cancellable);
     }
 
-    _disconnect() {
+    _cancelConnect() {
+        if (this._connecting) this._connecting.cancel();
+        this._connecting = null;
+    }
+
+    _dropProxy() {
         if (this._proxy) this._signals.forEach(id => this._proxy.disconnectSignal(id));
         this._signals = [];
         this._proxy = null;
+    }
+
+    _disconnect() {
+        this._cancelConnect();
+        this._dropProxy();
         this._state = null;
         this._render();
     }
@@ -137,8 +156,35 @@ class MicDeckApplet extends Applet.IconApplet {
 
     _showWindow() {
         if (this._proxy) this._call("ShowWindow");
-        else GLib.spawn_command_line_async("micdeck");
+        else this._launch();
         this.menu.close();
+    }
+
+    // Starts MicDeck when it is not running. The menu entry comes first: an
+    // AppImage is not on PATH, but setup wrote micdeck.desktop pointing at
+    // it; packages install MicDeck.desktop. The plain command is the last
+    // resort (self-built or copied binary).
+    _launch() {
+        for (const id of ["micdeck.desktop", "MicDeck.desktop"]) {
+            let info = null;
+            try {
+                info = Gio.DesktopAppInfo.new(id);
+            } catch (e) {
+                info = null;
+            }
+            if (!info) continue;
+            try {
+                info.launch([], null);
+                return;
+            } catch (e) {
+                global.logError(`MicDeck applet: cannot start ${id}: ${e}`);
+            }
+        }
+        try {
+            GLib.spawn_command_line_async("micdeck");
+        } catch (e) {
+            global.logError("MicDeck applet: cannot start micdeck: " + e);
+        }
     }
 
     _onState(json) {
@@ -330,6 +376,11 @@ class MicDeckApplet extends Applet.IconApplet {
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
+        // Only while MicDeck is not running.
+        this._start = new PopupMenu.PopupIconMenuItem(T.start, "media-playback-start-symbolic", St.IconType.SYMBOLIC);
+        this._start.connect("activate", () => this._showWindow());
+        this.menu.addMenuItem(this._start);
+
         this._mute = new PopupMenu.PopupSwitchMenuItem(T.mute, false);
         this._mute.connect("toggled", (item, on) => this._call("SetMuted", on));
         this.menu.addMenuItem(this._mute);
@@ -355,6 +406,7 @@ class MicDeckApplet extends Applet.IconApplet {
         if (s && TEXT[s.lang] && TEXT[s.lang] !== T) {
             T = TEXT[s.lang];
             this._ctxOpen.label.text = T.open;
+            this._start.label.text = T.start;
             this._mute.label.text = T.mute;
             this._dockDictation.label.text = T.dockDictation;
             this._dockMute.label.text = T.dockMute;
@@ -388,6 +440,7 @@ class MicDeckApplet extends Applet.IconApplet {
         if (!running || !s || s.muted) this._paintLevel(null);
 
         const have = running && !!s;
+        this._start.actor.visible = !running;
         this._mute.actor.visible = have;
         this._dockDictation.actor.visible = have;
         this._dockMute.actor.visible = have;
@@ -422,10 +475,17 @@ class MicDeckApplet extends Applet.IconApplet {
         this._cancelOpen();
         this._stopCloseWatch();
         if (this._sentTimer) Mainloop.source_remove(this._sentTimer);
+        this._sentTimer = 0;
         if (this._pulseTimer) Mainloop.source_remove(this._pulseTimer);
+        this._pulseTimer = 0;
         if (this._watchId) Gio.bus_unwatch_name(this._watchId);
+        this._watchId = 0;
         if (this._ownId) Gio.bus_unown_name(this._ownId);
-        this._disconnect();
+        this._ownId = 0;
+        this._cancelConnect();
+        this._dropProxy();
+        this._state = null;
+        this.menu.destroy();
     }
 }
 

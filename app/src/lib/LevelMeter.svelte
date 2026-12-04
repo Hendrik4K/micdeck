@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { FLOOR_DBFS, type LevelFrame, type MeterState, type SignalView } from "./types";
-  import { t } from "./i18n.svelte";
+  import { locale, t } from "./i18n.svelte";
 
   let {
     frame,
@@ -85,7 +85,9 @@
 
   const fraction = (db: number) => Math.min(1, Math.max(0, (db - MIN_DB) / -MIN_DB));
   const readout = (db: number | undefined) =>
-    db === undefined || db <= MIN_DB ? "−∞" : db.toFixed(1).replace("-", "−");
+    db === undefined || db <= MIN_DB
+      ? "−∞"
+      : db.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).replace("-", "−");
   const signed = (db: number) => (db < 0 ? `−${-db}` : `${db}`);
   /** Short enough to sit at the start of the bars, left of the −48 mark. */
   /** "Normale Sprechlautstärke" (or its English counterpart) becomes "Normal". */

@@ -1,23 +1,50 @@
 # Builds MicDeck for Linux and attaches AppImage, RPM and DEB to a GitHub
-# release. Runs when a version tag (v0.1.40, …) is pushed, or by hand.
+# release. Runs when a version tag (v0.1.41, …) is pushed, or by hand.
+# Pushes to main run the same build without a release: that keeps the
+# caches warm for tag runs (caches from main are visible to tags) and shows
+# a broken build before it is tagged.
 #
-# Built on Ubuntu 24.04: the AppImage then runs on distributions with glibc
-# 2.39 or newer (Ubuntu 24.04, Linux Mint 22, Fedora 40, Debian 13 and later).
+# Built on Ubuntu 24.04: AppImage, RPM and DEB then run on distributions
+# with glibc 2.39 or newer (Ubuntu 24.04, Linux Mint 22, Fedora 40,
+# Debian 13 and later).
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    # Path filters only apply to the branch; tag pushes always build.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   workflow_dispatch:
 
-permissions:
-  contents: write
+# A newer push to main replaces a running main build; tag builds always finish.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions: {}
 
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - name: Tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          conf=$(jq -r .version app/src-tauri/tauri.conf.json)
+          cargo=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          echo "tag $tag, tauri.conf.json $conf, Cargo.toml $cargo"
+          if [ "$tag" != "$conf" ] || [ "$tag" != "$cargo" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match tauri.conf.json ($conf) and Cargo.toml ($cargo)"
+            exit 1
+          fi
 
       - name: System libraries
         run: |
@@ -30,12 +57,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-
-      - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          # Only main writes the cache; tag runs read it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - uses: actions/setup-node@v4
+      # pnpm version comes from "packageManager" in app/package.json.
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -47,6 +78,9 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
+      - name: Frontend check
+        run: pnpm -C app check
+
       - name: Build packages
         # PipeWire must come from the system: its plugins are loaded from
         # the host and have to match the library version.
@@ -56,7 +90,6 @@ jobs:
         run: pnpm -C app tauri build
 
       - name: Collect
-        id: files
         run: |
           mkdir -p dist
           cp target/release/bundle/appimage/*.AppImage dist/
@@ -65,14 +98,14 @@ jobs:
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -l dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: micdeck-linux
           path: dist/*
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           generate_release_notes: true

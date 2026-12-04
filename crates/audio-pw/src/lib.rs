@@ -10,45 +10,56 @@ mod jacks;
 mod meter;
 mod mictest;
 mod props;
+mod retry;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use micdeck_core::lang::tr;
-use micdeck_core::{AudioEvent, AudioGraph, AudioService, AudioSource, MeterState};
+use micdeck_core::{AudioEvent, AudioGraph, AudioService, AudioSource, MeterState, DJI_VENDOR_ID};
 use pipewire as pw;
 use pw::spa::param::ParamType;
 use pw::types::ObjectType;
 
-use meter::Meter;
+use meter::{Health, Meter};
 use props::{DeviceProps, NodeProps};
+use retry::{Backoff, Reasons};
 
 /// Receives everything the monitor observes. Called from the PipeWire thread.
 pub type Sink = Arc<dyn Fn(AudioEvent) + Send + Sync>;
 
+/// Reconnect delays while PipeWire is unreachable: 2 s, doubling up to 30 s.
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
+const RECONNECT_MAX: Duration = Duration::from_secs(30);
 const EPIPE: i32 = 32;
 const ENOENT: i32 = 2;
+/// Meter restart delays after a failure: 5 s, doubling up to 60 s.
 const METER_RETRY_DELAY: Duration = Duration::from_secs(5);
+const METER_RETRY_MAX: Duration = Duration::from_secs(60);
 /// Give PipeWire a moment to describe all objects before the first report.
 const FIRST_REPORT_DELAY: Duration = Duration::from_millis(300);
 /// How often the jack detection of analog inputs is read.
-const JACK_POLL: Duration = Duration::from_secs(2);
+const JACK_POLL: Duration = Duration::from_secs(10);
 
 enum Command {
     Meter(Option<String>),
     Mute { node_name: String, mute: bool },
     MicTest { node_name: String },
     MicTestStop,
+    RefreshTexts,
     Quit,
 }
 
 /// Handle to the PipeWire thread; dropping it stops the thread.
 pub struct AudioMonitor {
     tx: pw::channel::Sender<Command>,
+    /// Set on drop; ends the thread also while PipeWire is unreachable.
+    quit: Arc<AtomicBool>,
+    thread: std::thread::Thread,
 }
 
 impl AudioMonitor {
@@ -73,10 +84,18 @@ impl AudioMonitor {
     pub fn stop_mic_test(&self) {
         let _ = self.tx.send(Command::MicTestStop);
     }
+
+    /// Report the audio graph again, so texts made here (e.g. "A program")
+    /// follow a language switch.
+    pub fn refresh_texts(&self) {
+        let _ = self.tx.send(Command::RefreshTexts);
+    }
 }
 
 impl Drop for AudioMonitor {
     fn drop(&mut self) {
+        self.quit.store(true, Ordering::Release);
+        self.thread.unpark();
         let _ = self.tx.send(Command::Quit);
     }
 }
@@ -84,11 +103,15 @@ impl Drop for AudioMonitor {
 /// Start the PipeWire thread. Events go to `sink`.
 pub fn spawn(sink: Sink) -> AudioMonitor {
     let (tx, rx) = pw::channel::channel();
-    std::thread::Builder::new()
+    let quit = Arc::new(AtomicBool::new(false));
+    let handle = std::thread::Builder::new()
         .name("pipewire".into())
-        .spawn(move || run(rx, sink))
+        .spawn({
+            let quit = quit.clone();
+            move || run(rx, sink, &quit)
+        })
         .expect("failed to start PipeWire thread");
-    AudioMonitor { tx }
+    AudioMonitor { tx, quit, thread: handle.thread().clone() }
 }
 
 enum End {
@@ -96,44 +119,75 @@ enum End {
     Lost(String),
 }
 
-fn run(mut rx: pw::channel::Receiver<Command>, sink: Sink) {
+fn run(mut rx: pw::channel::Receiver<Command>, sink: Sink, quit: &AtomicBool) {
     pw::init();
     let mut meter_wanted = None;
-    loop {
-        let (back, end) = session(rx, &sink, &mut meter_wanted);
+    let mut backoff = Backoff::new(RECONNECT_DELAY, RECONNECT_MAX);
+    let mut reasons = Reasons::default();
+    while !quit.load(Ordering::Acquire) {
+        let (back, end, connected) = session(rx, &sink, &mut meter_wanted);
         rx = back;
+        if connected {
+            backoff.reset();
+            reasons.reset();
+        }
         match end {
             End::Quit => return,
             End::Lost(reason) => {
-                log::warn!("PipeWire unavailable: {reason}");
-                sink(AudioEvent::Service(AudioService::Unavailable { reason }));
-                std::thread::sleep(RECONNECT_DELAY);
+                let delay = backoff.next_delay();
+                // Warn and tell the app once per reason; repeats only go to debug.
+                if reasons.is_new(&reason) {
+                    log::warn!("PipeWire unavailable: {reason} (retrying, at most every {}s)", RECONNECT_MAX.as_secs());
+                    sink(AudioEvent::Service(AudioService::Unavailable { reason }));
+                } else {
+                    log::debug!("PipeWire still unavailable: {reason}; next try in {}s", delay.as_secs());
+                }
+                if !wait_unless_quit(quit, delay) {
+                    return;
+                }
             }
         }
     }
 }
 
-/// One connection to PipeWire, until it is lost or MicDeck quits.
+/// Sleep for `delay`; returns `false` early if MicDeck quits meanwhile.
+fn wait_unless_quit(quit: &AtomicBool, delay: Duration) -> bool {
+    let deadline = Instant::now() + delay;
+    loop {
+        if quit.load(Ordering::Acquire) {
+            return false;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return true;
+        }
+        // Woken early by `AudioMonitor::drop`.
+        std::thread::park_timeout(deadline - now);
+    }
+}
+
+/// One connection to PipeWire, until it is lost or MicDeck quits. The flag
+/// tells whether the connection was established at all.
 fn session(
     rx: pw::channel::Receiver<Command>,
     sink: &Sink,
     meter_wanted: &mut Option<String>,
-) -> (pw::channel::Receiver<Command>, End) {
+) -> (pw::channel::Receiver<Command>, End, bool) {
     let mainloop = match pw::main_loop::MainLoopRc::new(None) {
         Ok(m) => m,
-        Err(e) => return (rx, End::Lost(tr(format!("PipeWire-Schleife nicht verfügbar ({e})"), format!("PipeWire loop not available ({e})")))),
+        Err(e) => return (rx, End::Lost(tr(format!("PipeWire-Schleife nicht verfügbar ({e})"), format!("PipeWire loop not available ({e})"))), false),
     };
     let context = match pw::context::ContextRc::new(&mainloop, None) {
         Ok(c) => c,
-        Err(e) => return (rx, End::Lost(tr(format!("PipeWire-Kontext nicht verfügbar ({e})"), format!("PipeWire context not available ({e})")))),
+        Err(e) => return (rx, End::Lost(tr(format!("PipeWire-Kontext nicht verfügbar ({e})"), format!("PipeWire context not available ({e})"))), false),
     };
     let core = match context.connect_rc(None) {
         Ok(c) => c,
-        Err(_) => return (rx, End::Lost(tr("Keine Verbindung zum PipeWire-Dienst", "No connection to the PipeWire service").into())),
+        Err(_) => return (rx, End::Lost(tr("Keine Verbindung zum PipeWire-Dienst", "No connection to the PipeWire service").into()), false),
     };
     let registry = match core.get_registry_rc() {
         Ok(r) => r,
-        Err(e) => return (rx, End::Lost(tr(format!("PipeWire-Registry nicht verfügbar ({e})"), format!("PipeWire registry not available ({e})")))),
+        Err(e) => return (rx, End::Lost(tr(format!("PipeWire-Registry nicht verfügbar ({e})"), format!("PipeWire registry not available ({e})"))), false),
     };
     log::info!("connected to PipeWire");
 
@@ -199,6 +253,11 @@ fn session(
                 s.mic_test_wanted = None;
                 s.mic_test = None;
             }
+            Command::RefreshTexts => {
+                let mut s = shared.borrow_mut();
+                s.reported = None;
+                s.dirty = true;
+            }
             Command::Quit => {
                 end.borrow_mut().replace(End::Quit);
                 if let Some(mainloop) = mainloop.upgrade() {
@@ -223,7 +282,7 @@ fn session(
     drop(timer);
     let rx = attached.deattach();
     let end = end.borrow_mut().take().unwrap_or_else(|| End::Lost(tr("PipeWire-Verbindung beendet", "PipeWire connection ended").into()));
-    (rx, end)
+    (rx, end, true)
 }
 
 struct DeviceEntry {
@@ -260,12 +319,45 @@ struct Shared {
     reported: Option<AudioGraph>,
     meter_wanted: Option<String>,
     meter: Option<Meter>,
-    meter_retry_at: Option<Instant>,
+    meter_retry: MeterRetry,
     mic_test_wanted: Option<String>,
     mic_test: Option<mictest::MicSession>,
-    /// Jack detection per card (see `jacks`), and when it was last read.
+    /// Jack detection per card (see `jacks`).
     jacks: HashMap<String, jacks::CardJacks>,
-    jacks_read: Option<Instant>,
+    jack_poll: JackPoll,
+}
+
+/// Restart state of the level meter after failures.
+struct MeterRetry {
+    /// The input this state belongs to; another input starts fresh.
+    target: Option<String>,
+    backoff: Backoff,
+    reasons: Reasons,
+    at: Option<Instant>,
+    /// The app was last told `MeterState::Failed`.
+    showing_failure: bool,
+}
+
+impl MeterRetry {
+    fn new() -> Self {
+        Self {
+            target: None,
+            backoff: Backoff::new(METER_RETRY_DELAY, METER_RETRY_MAX),
+            reasons: Reasons::default(),
+            at: None,
+            showing_failure: false,
+        }
+    }
+}
+
+/// Reading jack detection off the PipeWire thread.
+#[derive(Default)]
+struct JackPoll {
+    /// A read running on a helper thread.
+    pending: Option<mpsc::Receiver<HashMap<String, jacks::CardJacks>>>,
+    last: Option<Instant>,
+    /// What the last read was for: (cards, DJI input present).
+    key: Option<(Vec<String>, bool)>,
 }
 
 impl Shared {
@@ -284,11 +376,11 @@ impl Shared {
             reported: None,
             meter_wanted,
             meter: None,
-            meter_retry_at: None,
+            meter_retry: MeterRetry::new(),
             mic_test_wanted: None,
             mic_test: None,
             jacks: HashMap::new(),
-            jacks_read: None,
+            jack_poll: JackPoll::default(),
         }
     }
 
@@ -501,12 +593,23 @@ impl Shared {
         self.jacks.get(&card)?.get(control).copied()
     }
 
-    /// Re-read the jack detection of every card with an analog input.
+    /// Keep the jack detection of every card with an analog input current.
+    /// `amixer` runs on a helper thread; this only starts it and collects
+    /// the result.
     fn read_jacks(&mut self) {
-        if self.jacks_read.is_some_and(|t| t.elapsed() < JACK_POLL) {
+        if let Some(pending) = &self.jack_poll.pending {
+            match pending.try_recv() {
+                Ok(fresh) => {
+                    self.jack_poll.pending = None;
+                    self.set_jacks(fresh);
+                }
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => self.jack_poll.pending = None,
+            }
+        }
+        if jacks::amixer_missing() {
             return;
         }
-        self.jacks_read = Some(Instant::now());
         let mut cards: Vec<String> = self
             .nodes
             .values()
@@ -515,12 +618,36 @@ impl Shared {
             .collect();
         cards.sort();
         cards.dedup();
-        let fresh: HashMap<String, jacks::CardJacks> =
-            cards.into_iter().filter_map(|c| jacks::read_card(&c).map(|j| (c, j))).collect();
+        let key = (cards, self.dji_present());
+        let changed = self.jack_poll.key.as_ref() != Some(&key);
+        let since = self.jack_poll.last.map(|t| t.elapsed());
+        match jacks::next_action(key.0.is_empty(), key.1, changed, since, JACK_POLL) {
+            jacks::Action::Clear => self.set_jacks(HashMap::new()),
+            jacks::Action::Wait => {}
+            jacks::Action::Read => {
+                self.jack_poll.pending = Some(jacks::read_in_background(key.0.clone()));
+                self.jack_poll.last = Some(Instant::now());
+            }
+        }
+        self.jack_poll.key = Some(key);
+    }
+
+    fn set_jacks(&mut self, fresh: HashMap<String, jacks::CardJacks>) {
         if fresh != self.jacks {
             self.jacks = fresh;
             self.dirty = true;
         }
+    }
+
+    /// An input of a DJI receiver on USB exists. The app only uses jack
+    /// detection without one (jack mode), so it need not be read then.
+    fn dji_present(&self) -> bool {
+        self.nodes.values().any(|n| {
+            n.props
+                .device_id
+                .and_then(|d| self.devices.get(&d))
+                .is_some_and(|d| d.props.usb_vendor_id == Some(DJI_VENDOR_ID))
+        })
     }
 
     /// Names of the other programs recording from source `id`.
@@ -589,43 +716,84 @@ impl Shared {
     /// Start, stop or restart the meter so it matches what is wanted.
     fn reconcile_meter(&mut self, core: &pw::core::CoreRc) {
         let wanted = self.meter_wanted.clone();
+        if self.meter_retry.target != wanted {
+            // Another input (or none): its failures start fresh.
+            self.meter_retry = MeterRetry::new();
+            self.meter_retry.target = wanted.clone();
+        }
         let available = wanted.as_ref().is_some_and(|name| {
             self.nodes.values().any(|n| n.props.node_name.as_deref() == Some(name.as_str()))
         });
 
-        if let Some(meter) = &self.meter {
-            let keep = available && !meter.is_dead() && wanted.as_deref() == Some(meter.target());
-            if !keep {
-                let died = meter.is_dead();
+        if let Some(meter) = &mut self.meter {
+            if !available || wanted.as_deref() != Some(meter.target()) {
                 self.meter = None;
-                if died {
-                    // Try again later, in case the input comes back.
-                    self.meter_retry_at = Some(Instant::now() + METER_RETRY_DELAY);
+                self.meter_report(MeterState::Off);
+            } else {
+                match meter.health() {
+                    Health::Starting | Health::Running => {}
+                    Health::Started { channels, rate } => {
+                        let node_name = meter.target().to_string();
+                        self.meter_retry.backoff.reset();
+                        self.meter_retry.reasons.reset();
+                        self.meter_report(MeterState::Running { node_name, channels, rate });
+                    }
+                    Health::Failed(message) => {
+                        self.meter = None;
+                        self.meter_failed(message);
+                    }
+                    Health::Gone => {
+                        // Try again later, in case the input comes back.
+                        self.meter = None;
+                        self.meter_retry.at = Some(Instant::now() + self.meter_retry.backoff.next_delay());
+                        self.meter_report(MeterState::Off);
+                    }
                 }
-                (self.sink)(AudioEvent::Meter(MeterState::Off));
             }
         }
 
         if self.meter.is_some() || !available {
             return;
         }
-        if self.meter_retry_at.is_some_and(|t| Instant::now() < t) {
+        if self.meter_retry.at.is_some_and(|t| Instant::now() < t) {
             return;
         }
         let Some(target) = wanted else { return };
         match Meter::start(core, &target, self.sink.clone()) {
             Ok(meter) => {
-                log::info!("level meter started on {target}");
+                log::debug!("level meter starting on {target}");
                 self.meter = Some(meter);
-                self.meter_retry_at = None;
-                (self.sink)(AudioEvent::Meter(MeterState::Starting { node_name: target }));
+                self.meter_retry.at = None;
+                // While retrying, the app keeps showing the failure until audio arrives.
+                if !self.meter_retry.showing_failure {
+                    self.meter_report(MeterState::Starting { node_name: target });
+                }
             }
-            Err(message) => {
-                log::warn!("level meter failed: {message}");
-                self.meter_retry_at = Some(Instant::now() + METER_RETRY_DELAY);
-                (self.sink)(AudioEvent::Meter(MeterState::Failed { message }));
-            }
+            Err(message) => self.meter_failed(message),
         }
+    }
+
+    /// Schedule a meter restart; warn and tell the app once per reason.
+    fn meter_failed(&mut self, message: String) {
+        let delay = self.meter_retry.backoff.next_delay();
+        self.meter_retry.at = Some(Instant::now() + delay);
+        let new = self.meter_retry.reasons.is_new(&message);
+        if new {
+            log::warn!("level meter failed: {message}");
+        } else {
+            log::debug!("level meter failed again: {message}; next try in {}s", delay.as_secs());
+        }
+        if new || !self.meter_retry.showing_failure {
+            self.meter_report(MeterState::Failed { message });
+        }
+    }
+
+    fn meter_report(&mut self, state: MeterState) {
+        if let MeterState::Running { node_name, .. } = &state {
+            log::info!("level meter running on {node_name}");
+        }
+        self.meter_retry.showing_failure = matches!(state, MeterState::Failed { .. });
+        (self.sink)(AudioEvent::Meter(state));
     }
 
     fn shutdown(&mut self) {

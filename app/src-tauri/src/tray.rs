@@ -202,7 +202,7 @@ impl Tray for MicTray {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        crate::toggle_window(&self.app);
+        off_tray(&self.app, crate::toggle_window);
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -225,14 +225,17 @@ impl Tray for MicTray {
         vec![
             StandardItem {
                 label: tr("MicDeck öffnen", "Open MicDeck").into(),
-                activate: Box::new(|t: &mut Self| crate::show_window(&t.app)),
+                activate: Box::new(|t: &mut Self| off_tray(&t.app, crate::show_window)),
                 ..Default::default()
             }
             .into(),
             StandardItem {
                 label: mute_label.into(),
                 enabled: self.muted.is_some(),
-                activate: Box::new(|t: &mut Self| crate::user_mute(&t.app, t.muted != Some(true))),
+                activate: Box::new(|t: &mut Self| {
+                    let mute = t.muted != Some(true);
+                    off_tray(&t.app, move |app| crate::user_mute(app, mute))
+                }),
                 ..Default::default()
             }
             .into(),
@@ -286,6 +289,14 @@ impl Tray for MicTray {
     }
 }
 
+/// Runs `f` on its own thread. ksni holds the tray's lock during a click;
+/// window calls wait for the main thread, and the main thread may be waiting
+/// for that same lock (`tray.update`), which would freeze both for good.
+fn off_tray(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) {
+    let app = app.clone();
+    std::thread::spawn(move || f(&app));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,3 +336,4 @@ mod tests {
         }
     }
 }
+

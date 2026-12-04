@@ -22,8 +22,15 @@ use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 type SharedSettings = Mutex<settings::Settings>;
 
-/// With a panel icon the level is measured all the time, for its tooltip.
-static TRAY_LEVEL: AtomicBool = AtomicBool::new(false);
+/// The window is on screen. Level frames only go to the page while it is.
+static WINDOW_VISIBLE: AtomicBool = AtomicBool::new(false);
+
+/// The level is measured while the window shows it or the Cinnamon applet
+/// does (its ring and menu). A plain tray icon doesn't keep the microphone
+/// open: on GNOME and KDE that would light the "microphone in use" sign.
+fn meter_wanted(window: bool) -> bool {
+    window || panel_bus::applet_present()
+}
 
 /// Peak since the tooltip was last refreshed (at most every 250 ms).
 struct TrayMeter {
@@ -89,14 +96,14 @@ fn set_muted(muted: bool, app: AppHandle) {
 }
 
 /// The user's own device pictures, if any (see `device_images`).
-#[tauri::command]
+#[tauri::command(async)]
 fn device_images() -> device_images::DeviceImages {
     device_images::load_all()
 }
 
 /// Copies a picture the user picked into `~/.config/micdeck/devices/`.
 /// The bytes come as the raw request body, the device in a header.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_device_image(request: tauri::ipc::Request<'_>) -> Result<device_images::DeviceImages, String> {
     let device = request.headers().get("device").and_then(|v| v.to_str().ok()).unwrap_or_default();
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
@@ -106,7 +113,7 @@ fn set_device_image(request: tauri::ipc::Request<'_>) -> Result<device_images::D
 }
 
 /// Back to the built-in picture of `device`.
-#[tauri::command]
+#[tauri::command(async)]
 fn reset_device_image(device: String) -> Result<device_images::DeviceImages, String> {
     device_images::reset(&device)
 }
@@ -146,6 +153,7 @@ fn set_device_setting(id: String, value: String, engine: tauri::State<'_, Engine
 #[tauri::command]
 fn set_language(language: micdeck_core::lang::Lang, app: AppHandle) -> AppSettingsView {
     micdeck_core::lang::set(language);
+    app.state::<Engine>().refresh_texts();
     if let Ok(mut s) = app.state::<SharedSettings>().lock() {
         s.language = Some(language);
         if let Err(e) = settings::save(&s) {
@@ -178,7 +186,7 @@ async fn run_setup(step: setup::Step) -> Result<Vec<setup::Step>, String> {
 }
 
 /// Makes the DJI input Linux's default microphone.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_default_input(engine: tauri::State<'_, Engine>) -> Result<(), String> {
     let source = engine.snapshot().audio.source.ok_or_else(|| {
         micdeck_core::lang::tr("Kein DJI-Eingang gefunden.", "No DJI input found.").to_string()
@@ -275,7 +283,11 @@ static MUTE_WATCH: Mutex<MuteWatch> = Mutex::new(MuteWatch::Off);
 pub(crate) fn apply_mute(app: &AppHandle, muted: bool) {
     *MUTE_WATCH.lock().unwrap_or_else(|p| p.into_inner()) =
         if muted { MuteWatch::Requested(Instant::now()) } else { MuteWatch::Off };
-    MUTED_BY_USER.store(false, Ordering::SeqCst);
+    // Muting again (charging case) keeps a mute the user made themselves:
+    // that one must never be released for other programs.
+    if !muted {
+        MUTED_BY_USER.store(false, Ordering::SeqCst);
+    }
     app.state::<Engine>().set_muted(muted);
 }
 
@@ -396,7 +408,7 @@ fn fit_height(window: tauri::WebviewWindow, height: f64) {
 
 #[tauri::command]
 fn set_meter_wanted(wanted: bool, engine: tauri::State<'_, Engine>) {
-    engine.set_meter_wanted(wanted || TRAY_LEVEL.load(Ordering::SeqCst));
+    engine.set_meter_wanted(meter_wanted(wanted));
 }
 
 pub(crate) fn show_window(app: &AppHandle) {
@@ -405,18 +417,22 @@ pub(crate) fn show_window(app: &AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+    WINDOW_VISIBLE.store(true, Ordering::SeqCst);
     app.state::<Engine>().set_meter_wanted(true);
 }
 
-/// Hide to the panel. Without a panel icon the level meter stops: nothing is
-/// measured while nobody looks. With one it keeps running for the tooltip.
+/// Hide to the panel. The level meter stops unless the Cinnamon applet
+/// shows it: nothing is measured while nobody looks.
 pub(crate) fn hide_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }
-    app.state::<Engine>().set_meter_wanted(TRAY_LEVEL.load(Ordering::SeqCst));
+    WINDOW_VISIBLE.store(false, Ordering::SeqCst);
+    app.state::<Engine>().set_meter_wanted(meter_wanted(false));
 }
 
+/// Not from a tray callback directly: asking the window waits for the main
+/// thread, which may itself wait for the tray (see `tray.rs`).
 pub(crate) fn toggle_window(app: &AppHandle) {
     let visible = app.get_webview_window("main").and_then(|w| w.is_visible().ok()).unwrap_or(false);
     if visible { hide_window(app) } else { show_window(app) }
@@ -425,6 +441,8 @@ pub(crate) fn toggle_window(app: &AppHandle) {
 
 /// MicDeck started a dictation that hasn't been stopped yet.
 static DICTATING: AtomicBool = AtomicBool::new(false);
+/// Held while a dictation shortcut is being pressed.
+static DICTATION_RUNNING: Mutex<()> = Mutex::new(());
 /// The panel-icon animation thread is running.
 static ANIMATING: AtomicBool = AtomicBool::new(false);
 
@@ -509,11 +527,18 @@ fn dock_dictation(app: AppHandle, event: micdeck_core::dock::DockEvent) {
         _ => return,
     };
     std::thread::spawn(move || {
+        // The shortcut is a toggle: two actions must never interleave.
+        let _one_at_a_time = DICTATION_RUNNING.lock().unwrap_or_else(|p| p.into_inner());
         if let dictation::Action::StopAndSend = action {
             set_dictation_phase(&app, DictationPhase::Sending { since: Instant::now() });
         }
         let result = dictation::run(action);
-        if matches!(action, dictation::Action::StopAndSend) && dock_settings(&app).1 {
+        // Sending takes about 3 s; mute only if the transmitter is still in
+        // its case by then.
+        if matches!(action, dictation::Action::StopAndSend)
+            && dock_settings(&app).1
+            && transmitter_docked(&app.state::<Engine>().snapshot())
+        {
             apply_mute(&app, true);
         }
         match result {
@@ -608,7 +633,8 @@ fn main() {
                     Output::Level(frame) => {
                         tray_level(&handle, &frame);
                         panel_bus::level(frame.peak_dbfs.iter().copied().fold(f32::NEG_INFINITY, f32::max));
-                        handle.emit("micdeck:level", frame)
+                        // A hidden page needn't redraw 30 times a second.
+                        if WINDOW_VISIBLE.load(Ordering::SeqCst) { handle.emit("micdeck:level", frame) } else { Ok(()) }
                     }
                     Output::Dock(event) => {
                         on_dock(&handle, event);
@@ -648,19 +674,20 @@ fn main() {
             let has_tray = tray.is_some();
             app.manage(TrayState(tray));
             // The Cinnamon applet: while it runs, the panel icon steps aside.
-            let applet_app = app.handle().clone();
-            panel_bus::start(app.handle().clone(), move |present| {
-                if let Some(tray) = applet_app.try_state::<TrayState>().and_then(|t| t.0.clone()) {
-                    tray.update(|t| t.hidden = present);
-                }
-                if present {
-                    applet_app.state::<Engine>().set_meter_wanted(true);
-                }
-            });
-            refresh_panel_settings(app.handle());
-            if has_tray {
-                TRAY_LEVEL.store(true, Ordering::SeqCst);
-                app.state::<Engine>().set_meter_wanted(true);
+            // A demo instance stays off the bus: the applet belongs to the
+            // live MicDeck.
+            if live {
+                std::thread::spawn(setup::refresh);
+                let applet_app = app.handle().clone();
+                panel_bus::start(app.handle().clone(), move |present| {
+                    if let Some(tray) = applet_app.try_state::<TrayState>().and_then(|t| t.0.clone()) {
+                        tray.update(|t| t.hidden = present);
+                    }
+                    applet_app
+                        .state::<Engine>()
+                        .set_meter_wanted(meter_wanted(WINDOW_VISIBLE.load(Ordering::SeqCst)));
+                });
+                refresh_panel_settings(app.handle());
             }
 
             // Without a panel icon the window is the only way back in.
@@ -672,7 +699,7 @@ fn main() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
-                if app.state::<TrayState>().active() {
+                if app.state::<TrayState>().active() || panel_bus::applet_present() {
                     api.prevent_close();
                     hide_window(app);
                 }

@@ -2,7 +2,7 @@
 
 **The Linux app for the DJI Mic Mini: one glance tells you whether receiver and mic are on and whether sound is actually reaching your PC.**
 
-<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.40-2fd27a" alt="Version 0.1.40"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="Cloud: none"> <img src="https://img.shields.io/badge/License-MIT%20%7C%20Apache--2.0-555" alt="License"></p>
+<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.41-2fd27a" alt="Version 0.1.41"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="Cloud: none"> <img src="https://img.shields.io/badge/License-MIT%20%7C%20Apache--2.0-555" alt="License"></p>
 
 <p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Pointer hovers the MicDeck panel icon, menu with live level, click opens MicDeck, noise cancelling switched on, settings opened"></p>
 
@@ -22,7 +22,7 @@ DJI ships no Linux app for the Mic Mini. MicDeck fills the gap: it reads the rec
 | File | For | How |
 |---|---|---|
 | `MicDeck_…_amd64.AppImage` | any distribution | make it executable (right-click → Properties → Permissions, or `chmod +x`), double-click |
-| `MicDeck-….x86_64.rpm` | Fedora, openSUSE | `sudo dnf install ./MicDeck-*.rpm` |
+| `MicDeck-….x86_64.rpm` | Fedora, openSUSE | Fedora: `sudo dnf install ./MicDeck-*.rpm`<br>openSUSE: `sudo zypper install --allow-unsigned-rpm ./MicDeck-*.rpm` |
 | `MicDeck_…_amd64.deb` | Ubuntu, Linux Mint, Debian | `sudo apt install ./MicDeck_*.deb` |
 
 Then plug in the receiver and start MicDeck. On first start a **Setup** card shows what's still missing, with one button each:
@@ -32,7 +32,7 @@ Then plug in the receiver and start MicDeck. On first start a **Setup** card sho
 - **Panel icon** (Cinnamon): adds the MicDeck applet next to the system tray.
 - **Start menu** (AppImage): adds MicDeck to the menu, so you don't have to look for the file.
 
-Needs PipeWire (standard on current distributions) and glibc 2.39 or newer for the AppImage (Ubuntu 24.04, Mint 22, Fedora 40, Debian 13 and later).
+Needs PipeWire (standard on current distributions) and, for all three files, glibc 2.39 or newer (Ubuntu 24.04, Mint 22, Fedora 40, Debian 13, openSUSE Tumbleweed and later). If the AppImage doesn't start on Ubuntu 24.04 or Mint 22, install FUSE 2: `sudo apt install libfuse2t64`.
 
 **Laid-back kind of person?** Just hand this prompt to your AI agent (Claude Code or Codex on your PC, for example). It checks what's already there and what's missing, and asks you before it changes anything.
 
@@ -47,7 +47,7 @@ Only check at first and ask me before every change:
 6. Finally, tell me how I can tell that everything is green.
 ```
 
-**Build it yourself:** Rust 1.90 or newer, Node.js with pnpm, clang and the development packages for WebKitGTK 4.1, librsvg, libxdo and PipeWire (Fedora: `sudo dnf install webkit2gtk4.1-devel librsvg2-devel libxdo-devel pipewire-devel clang rust cargo nodejs`), then in the project folder:
+**Build it yourself:** Rust 1.90 or newer, Node.js with pnpm, clang and the development packages for WebKitGTK 4.1, librsvg, libxdo and PipeWire (Fedora: `sudo dnf install webkit2gtk4.1-devel librsvg2-devel libxdo-devel pipewire-devel clang rust cargo nodejs`; Ubuntu/Debian: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang pkg-config libxdo-dev libssl-dev patchelf file rpm`, Rust via [rustup](https://rustup.rs)), then in the project folder:
 
 ```bash
 pnpm -C app install
@@ -84,7 +84,7 @@ Without the `clang` package, libclang doesn't find its own headers (`stdbool.h`)
 
 <p align="center"><img src="docs/screenshots/ablauf-seiten.webp" width="820" alt="Tour of the MicDeck, Diagnostics and App pages"></p>
 
-<p align="center"><img src="docs/screenshots/ablauf-bild.webp" width="820" alt="Pointer rests on the receiver for 5 seconds: the ring closes, PNG hochladen puts in your own picture, Standard brings the built-in one back"></p>
+<p align="center"><img src="docs/screenshots/ablauf-bild.webp" width="820" alt="Pointer rests on the receiver for 5 seconds: the ring closes, Upload PNG puts in your own picture, Default brings the built-in one back"></p>
 
 | Device settings | Diagnostics |
 |---|---|
@@ -134,6 +134,25 @@ sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=2ca3
 </details>
 
 <details>
+<summary><b>🗑️ Uninstall</b></summary>
+
+First take the icon off the panel (right-click → Remove), then:
+
+- **RPM or DEB:** the package is called `mic-deck`. `sudo dnf remove mic-deck` (Fedora), `sudo zypper remove mic-deck` (openSUSE) or `sudo apt remove mic-deck` (Ubuntu, Mint, Debian). This also removes the udev rule and the panel applet.
+- **AppImage:** delete the file and what the Setup card created:
+
+```bash
+rm -f ~/.local/share/applications/micdeck.desktop ~/.local/share/icons/hicolor/128x128/apps/micdeck.png
+rm -rf ~/.local/share/cinnamon/applets/micdeck@hendrik4k
+rm -f ~/.config/autostart/micdeck.desktop
+sudo rm -f /etc/udev/rules.d/70-micdeck.rules
+```
+
+Settings and your own device pictures stay in `~/.config/micdeck/`, the device log in `~/.local/state/micdeck/`; delete those folders too if you want nothing left. With a package, "Start at login" also leaves `~/.config/autostart/micdeck.desktop` behind (switch it off before removing, or delete the file).
+
+</details>
+
+<details>
 <summary><b>🔒 Privacy</b></summary>
 
 No accounts, no cloud, no telemetry. Audio is processed in memory only for the level meter and the microphone test, and is never stored or sent anywhere. MicDeck only writes settings you switch yourself to the device, and never firmware.
@@ -168,7 +187,7 @@ crates/usb-link       USB: hot-plug, permissions, status frames, setting changes
 crates/audio-pw       PipeWire: inputs, default input, mute, level meter
 app/src-tauri         Tauri app, panel, D-Bus interface for the applet, dictation
 app/src               interface (Svelte 5 + TypeScript)
-packaging/            udev rule, Cinnamon applet
+packaging/            udev rule, Cinnamon applet, menu entry, package scripts
 docs/                 protocol notes, pictures
 ```
 
