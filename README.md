@@ -1,4 +1,6 @@
-# MicDeck – DJI Mic Mini app for Linux <a href="README.md"><img align="right" src="docs/screenshots/flag-gb.svg" height="22" alt="English" title="English"></a><a href="README.de.md"><img align="right" src="docs/screenshots/flag-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/screenshots/sprache.svg" height="22" alt="Language" title="Choose language">
+<p align="right"><a href="README.de.md"><img src="docs/screenshots/flag-de.svg" height="22" alt="Deutsch" title="Deutsch"></a>&nbsp;<a href="README.md"><img src="docs/screenshots/flag-gb.svg" height="22" alt="English" title="English"></a></p>
+
+# MicDeck – DJI Mic Mini app for Linux
 
 **The Linux app for the DJI Mic Mini: one glance tells you whether receiver and mic are on and whether sound is actually reaching your PC.**
 
@@ -12,7 +14,7 @@ DJI ships no Linux app for the Mic Mini. MicDeck fills the gap: it reads the rec
 
 **English and German:** tap a flag in the app to switch, the panel menu follows. By default MicDeck speaks your system's language.
 
-<p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest"><img src="https://img.shields.io/badge/⬇%20Download-AppImage%20%7C%20RPM%20%7C%20DEB-2fd27a?style=for-the-badge" alt="Download MicDeck"></a></p>
+<p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-x86_64.AppImage"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/download-appimage-dark.svg"><img src="docs/badges/download-appimage.svg" height="64" alt="AppImage – no installation needed"></picture></a>&nbsp;<a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-amd64.deb"><img src="docs/badges/download-deb.svg" height="64" alt="Ubuntu · Mint (.deb)"></a>&nbsp;<a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-x86_64.rpm"><img src="docs/badges/download-rpm.svg" height="64" alt="Fedora · openSUSE (.rpm)"></a></p>
 
 <details>
 <summary><b>🚀 Quick start</b></summary>

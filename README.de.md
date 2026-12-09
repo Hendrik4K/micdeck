@@ -1,4 +1,6 @@
-# MicDeck – die DJI-Mic-Mini-App für Linux <a href="README.md"><img align="right" src="docs/screenshots/flag-gb.svg" height="22" alt="English" title="English"></a><a href="README.de.md"><img align="right" src="docs/screenshots/flag-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/screenshots/sprache.svg" height="22" alt="Sprache" title="Sprache wählen">
+<p align="right"><a href="README.de.md"><img src="docs/screenshots/flag-de.svg" height="22" alt="Deutsch" title="Deutsch"></a>&nbsp;<a href="README.md"><img src="docs/screenshots/flag-gb.svg" height="22" alt="English" title="English"></a></p>
+
+# MicDeck – die DJI-Mic-Mini-App für Linux
 
 **Die Linux-App zum DJI Mic Mini: Ein Blick zeigt dir, ob Empfänger und Mikro an sind und ob wirklich Ton am PC ankommt.**
 
@@ -12,7 +14,7 @@ DJI hat für das Mic Mini keine Linux-App. MicDeck füllt die Lücke: Es liest d
 
 **Deutsch und Englisch:** In der App eine Flagge antippen, das Panel-Menü wechselt mit. Ohne Wahl spricht MicDeck die Sprache deines Systems.
 
-<p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest"><img src="https://img.shields.io/badge/⬇%20Download-AppImage%20%7C%20RPM%20%7C%20DEB-2fd27a?style=for-the-badge" alt="MicDeck herunterladen"></a></p>
+<p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-x86_64.AppImage"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/download-appimage-de-dark.svg"><img src="docs/badges/download-appimage-de.svg" height="64" alt="AppImage – ohne Installation"></picture></a>&nbsp;<a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-amd64.deb"><img src="docs/badges/download-deb-de.svg" height="64" alt="Ubuntu · Mint (.deb)"></a>&nbsp;<a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-x86_64.rpm"><img src="docs/badges/download-rpm-de.svg" height="64" alt="Fedora · openSUSE (.rpm)"></a></p>
 
 <details>
 <summary><b>🚀 Schnellstart</b></summary>

@@ -95,6 +95,12 @@ jobs:
           cp target/release/bundle/appimage/*.AppImage dist/
           cp target/release/bundle/rpm/*.rpm dist/
           cp target/release/bundle/deb/*.deb dist/
+          # Copies under fixed names: the download buttons in the README link
+          # to releases/latest/download/<name>, which needs names without
+          # the version number.
+          cp target/release/bundle/appimage/*.AppImage dist/MicDeck-x86_64.AppImage
+          cp target/release/bundle/rpm/*.rpm dist/MicDeck-x86_64.rpm
+          cp target/release/bundle/deb/*.deb dist/MicDeck-amd64.deb
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -l dist
 
