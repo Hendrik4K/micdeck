@@ -266,32 +266,29 @@ fn add_menu_entry() -> Result<(), String> {
     crate::settings::write_atomic(&path, entry.as_bytes()).map_err(|e| e.to_string())
 }
 
-/// The AppImage's own menu entry follows the file when it is renamed or
+/// The AppImage's own menu entry follows the file when it was renamed or
 /// moved; once MicDeck runs from a package, an entry pointing at an AppImage
 /// that no longer exists goes away (the package brings its own).
 fn refresh_menu_entry() {
     let Some(path) = menu_entry_path() else { return };
     let Ok(current) = fs::read_to_string(&path) else { return };
+    // Only an entry whose AppImage is gone is touched: trying another
+    // MicDeck once leaves a working entry alone.
+    let gone = crate::settings::exec_target(&current)
+        .is_some_and(|t| t.to_string_lossy().ends_with(".AppImage") && !t.exists());
+    if !gone {
+        return;
+    }
     match appimage() {
         Some(image) => {
-            let entry = desktop_entry(&image);
-            if crate::settings::exec_line(&current) != crate::settings::exec_line(&entry) {
-                log::info!("menu entry now starts {}", image.display());
-                if let Err(e) = crate::settings::write_atomic(&path, entry.as_bytes()) {
-                    log::warn!("cannot update the menu entry: {e}");
-                }
+            log::info!("menu entry now starts {}", image.display());
+            if let Err(e) = crate::settings::write_atomic(&path, desktop_entry(&image).as_bytes()) {
+                log::warn!("cannot update the menu entry: {e}");
             }
         }
         None => {
-            let target = crate::settings::exec_line(&current)
-                .and_then(|l| l.strip_prefix("Exec=\""))
-                .and_then(|l| l.split('"').next())
-                // Undo `desktop_quote` well enough for a plain path.
-                .map(|p| p.replace('\\', "").replace("%%", "%"));
-            if target.is_some_and(|t| t.ends_with(".AppImage") && !Path::new(&t).exists()) {
-                log::info!("removing the menu entry of an AppImage that is gone");
-                let _ = fs::remove_file(&path);
-            }
+            log::info!("removing the menu entry of an AppImage that is gone");
+            let _ = fs::remove_file(&path);
         }
     }
 }

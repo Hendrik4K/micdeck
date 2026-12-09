@@ -2,7 +2,7 @@
 
 **Die Linux-App zum DJI Mic Mini: Ein Blick zeigt dir, ob Empfänger und Mikro an sind und ob wirklich Ton am PC ankommt.**
 
-<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.41-2fd27a" alt="Version 0.1.41"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Cloud: keine"> <img src="https://img.shields.io/badge/Lizenz-MIT%20%7C%20Apache--2.0-555" alt="Lizenz"></p>
+<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.42-2fd27a" alt="Version 0.1.42"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Cloud: keine"> <img src="https://img.shields.io/badge/Lizenz-MIT%20%7C%20Apache--2.0-555" alt="Lizenz"></p>
 
 <p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Maus auf das MicDeck-Symbol im Panel, Menü mit Pegel, Klick öffnet MicDeck, Rauschminderung einschalten, Einstellungen öffnen"></p>
 
@@ -164,7 +164,7 @@ Keine Konten, keine Cloud, keine Telemetrie. Der Ton wird nur für die Pegelanze
 
 | Teil | Stand |
 |---|---|
-| Automatische Tests (Protokoll, Ampel-Regeln, Sperrregeln, Pegel, Spracherkennung, PipeWire, Ladecase) | ✅ 119 bestanden |
+| Automatische Tests (Protokoll, Ampel-Regeln, Sperrregeln, Pegel, Spracherkennung, PipeWire, Ladecase) | ✅ 131 bestanden |
 | Alle 11 schaltbaren Einstellungen am echten Gerät umgeschaltet und zurückgestellt, jede bestätigt und nach 0,1–0,2 s zurückgelesen | ✅ Firmware 02.03.17.00 |
 | Einstecken, Abziehen, Wiedereinstecken im laufenden Betrieb | ✅ am Gerät |
 | Stumm-Knopf schaltet den Schalter im Empfänger, Warnung bei fremdem Entstummen | ✅ am Gerät |

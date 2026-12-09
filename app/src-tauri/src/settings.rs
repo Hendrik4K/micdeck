@@ -167,13 +167,15 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
     write_atomic(&path, entry.as_bytes())
 }
 
-/// Points an existing autostart entry at the program running now, e.g.
-/// after the AppImage was renamed or MicDeck moved to a package.
+/// Points an existing autostart entry at the program running now, but only
+/// if the program it names is gone (AppImage renamed or deleted, MicDeck
+/// moved to a package). Trying another MicDeck once must not take over a
+/// working autostart.
 pub fn refresh_autostart() {
     let Some(path) = autostart_path() else { return };
     let Ok(current) = fs::read_to_string(&path) else { return };
     let Ok(entry) = autostart_entry() else { return };
-    if exec_line(&current) != exec_line(&entry) {
+    if exec_line(&current) != exec_line(&entry) && !exec_target(&current).is_some_and(|t| t.exists()) {
         log::info!("autostart now starts {}", exec_line(&entry).unwrap_or_default());
         if let Err(e) = write_atomic(&path, entry.as_bytes()) {
             log::warn!("cannot update autostart: {e}");
@@ -184,6 +186,14 @@ pub fn refresh_autostart() {
 /// The `Exec=` line of a desktop entry.
 pub(crate) fn exec_line(entry: &str) -> Option<&str> {
     entry.lines().find(|l| l.starts_with("Exec="))
+}
+
+/// The program a desktop entry written by `desktop_quote` starts. Undoes the
+/// quoting well enough for a plain path.
+pub(crate) fn exec_target(entry: &str) -> Option<std::path::PathBuf> {
+    let quoted = exec_line(entry)?.strip_prefix("Exec=\"")?;
+    let path = quoted.split('"').next()?.replace('\\', "").replace("%%", "%");
+    Some(path.into())
 }
 
 fn autostart_entry() -> io::Result<String> {
@@ -218,6 +228,13 @@ mod tests {
         // `$` gets a backslash, which itself is doubled for the file format.
         assert_eq!(desktop_quote("/a$b"), "\"/a\\\\$b\"");
         assert_eq!(desktop_quote("/apps/100%/micdeck"), "\"/apps/100%%/micdeck\"");
+    }
+
+    #[test]
+    fn exec_target_reads_back_a_quoted_path() {
+        let entry = format!("[Desktop Entry]\nExec={} --hidden\n", desktop_quote("/home/a b/100%/Mic$Deck.AppImage"));
+        assert_eq!(exec_target(&entry), Some("/home/a b/100%/Mic$Deck.AppImage".into()));
+        assert_eq!(exec_target("Exec=micdeck\n"), None);
     }
 
     #[test]

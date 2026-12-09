@@ -2,7 +2,7 @@
 
 **The Linux app for the DJI Mic Mini: one glance tells you whether receiver and mic are on and whether sound is actually reaching your PC.**
 
-<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.41-2fd27a" alt="Version 0.1.41"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="Cloud: none"> <img src="https://img.shields.io/badge/License-MIT%20%7C%20Apache--2.0-555" alt="License"></p>
+<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.42-2fd27a" alt="Version 0.1.42"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="Cloud: none"> <img src="https://img.shields.io/badge/License-MIT%20%7C%20Apache--2.0-555" alt="License"></p>
 
 <p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Pointer hovers the MicDeck panel icon, menu with live level, click opens MicDeck, noise cancelling switched on, settings opened"></p>
 
@@ -164,7 +164,7 @@ No accounts, no cloud, no telemetry. Audio is processed in memory only for the l
 
 | Part | Status |
 |---|---|
-| Automated tests (protocol, readiness rules, setting rules, level maths, speech detection, PipeWire, charging case) | ✅ 119 passed |
+| Automated tests (protocol, readiness rules, setting rules, level maths, speech detection, PipeWire, charging case) | ✅ 131 passed |
 | All 11 writable settings switched and restored on real hardware, each acknowledged and read back within 0.1–0.2 s | ✅ firmware 02.03.17.00 |
 | Plug, unplug, replug while running | ✅ on the device |
 | Mute button flips the receiver's switch, warning when another program unmutes | ✅ on the device |
