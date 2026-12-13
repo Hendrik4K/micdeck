@@ -30,6 +30,8 @@ export interface Backend {
   runSetup(step: SetupStep): Promise<SetupStep[]>;
   /** Makes the DJI input Linux's default microphone. */
   setDefaultInput(): Promise<void>;
+  /** Makes any listed input (PipeWire node name) the default microphone. */
+  setInput(nodeName: string): Promise<void>;
   /** Changes made elsewhere, e.g. in the panel menu. */
   onAppSettings(callback: (s: AppSettings) => void): Promise<() => void>;
   /** Page asked for on the command line (`--page=device`). */
@@ -67,6 +69,7 @@ async function tauriBackend(): Promise<Backend> {
     setupSteps: () => invoke<SetupStep[]>("setup_steps"),
     runSetup: (step) => invoke<SetupStep[]>("run_setup", { step }),
     setDefaultInput: () => invoke("set_default_input"),
+    setInput: (nodeName) => invoke("set_input", { nodeName }),
     onAppSettings: (cb) => listen<AppSettings>("micdeck:app-settings", (e) => cb(e.payload)),
     startPage: () => invoke<string | null>("start_page"),
     deviceImages: () => invoke<DeviceImages>("device_images"),

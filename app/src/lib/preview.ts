@@ -370,6 +370,7 @@ export function previewBackend(): Backend {
       return setupOpen;
     },
     setDefaultInput: async () => {},
+    setInput: async () => {},
     setLanguage: async (language) => {
       i18n.lang = language;
       appSettings = { ...appSettings, language };

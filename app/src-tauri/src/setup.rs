@@ -83,6 +83,21 @@ pub fn set_default_input(id: u32) -> Result<(), String> {
     }
 }
 
+/// Makes the PipeWire input `node_name` the desktop's default microphone.
+/// pactl comes with nearly every desktop; pw-metadata (PipeWire's own tool)
+/// is the fallback.
+pub fn set_default_input_by_name(node_name: &str) -> Result<(), String> {
+    let quiet = |cmd: &mut Command| cmd.stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    if quiet(Command::new("pactl").args(["set-default-source", node_name])) {
+        return Ok(());
+    }
+    let value = serde_json::json!({ "name": node_name }).to_string();
+    if quiet(Command::new("pw-metadata").args(["0", "default.configured.audio.source", &value, "Spa:String:JSON"])) {
+        return Ok(());
+    }
+    Err(tr("Linux hat das Standard-Mikrofon nicht umgestellt.", "Linux did not change the default microphone.").into())
+}
+
 // ---- USB rule ----
 
 fn rule_installed() -> bool {

@@ -1,6 +1,7 @@
 // MicDeck in the Cinnamon panel: an icon for the receiver's state and a
 // menu that opens when the mouse rests on it (or on click) with status,
-// live level, mute and the dock switches.
+// live level, the microphone's battery, mute, the dock switches and the
+// default audio input.
 //
 // Talks to the MicDeck app over the session bus (io.github.hendrik4k.MicDeck,
 // see app/src-tauri/src/panel_bus.rs). While this applet owns
@@ -24,6 +25,7 @@ const IFACE = `<node><interface name="io.github.hendrik4k.MicDeck">
   <method name="ShowWindow"/>
   <method name="RestartReceiver"/>
   <method name="SetAppSetting"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
+  <method name="SetDefaultInput"><arg type="s" direction="in"/></method>
   <signal name="StateChanged"><arg type="s"/></signal>
   <signal name="Level"><arg type="d"/></signal>
 </interface></node>`;
@@ -36,8 +38,13 @@ const CLOSE_DELAY_MS = 450;
 const SENT_SHOWN_MS = 1500;
 const PULSE_MS = 700;
 
-const SEGMENTS = 20;
+const SEGMENTS = 16;
 const FLOOR_DB = -60;
+// The dB value turns yellow from here on (80 % of the bar).
+const LOUD_DB = -12;
+const BATTERY_W = 60;
+const SEGMENT_W = 10;
+const BATTERY_BARS = 6;
 
 const COLORS = {
     ok: "#3ddc68", warn: "#ffc233", error: "#ff4b4b", pending: "#19d0c0", off: "#8d7f96",
@@ -323,7 +330,7 @@ class MicDeckApplet extends Applet.IconApplet {
     // ---- menu --------------------------------------------------------------
 
     _buildMenu() {
-        this.menu.box.style = "min-width: 340px; padding: 4px 0;";
+        this.menu.box.style = "min-width: 350px; padding: 4px 0;";
 
         // Header: picture, name, status line.
         // Own rows, not menu items: items share column widths with each other.
@@ -355,22 +362,35 @@ class MicDeckApplet extends Applet.IconApplet {
         this.menu.box.add_child(hbox);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        // Live level: 20 segments green → yellow → red, value on the right.
-        const lbox = new St.BoxLayout({ style: "spacing: 10px; padding: 6px 14px;", x_expand: true });
+        // Live level: the dB value (green, yellow when loud), segments
+        // green → yellow → red, then the microphone's battery.
+        const lbox = new St.BoxLayout({ style: "spacing: 6px; padding: 6px 14px;", x_expand: true });
         this._levelItem = { actor: lbox };
-        lbox.add_child(new St.Icon({ icon_name: "audio-input-microphone-symbolic", icon_type: St.IconType.SYMBOLIC,
-            icon_size: 18, y_align: Clutter.ActorAlign.CENTER }));
-        const segs = new St.BoxLayout({ style: "spacing: 3px;", y_align: Clutter.ActorAlign.CENTER, x_expand: true });
+        this._dbLabel = new St.Label({ text: "", y_align: Clutter.ActorAlign.CENTER, style: "margin-right: 4px;" });
+        const segs = new St.BoxLayout({ style: "spacing: 2px;", y_align: Clutter.ActorAlign.CENTER });
         this._segs = [];
         for (let i = 0; i < SEGMENTS; i++) {
-            const seg = new St.Widget({ style: "border-radius: 2px; width: 9px; height: 16px;" });
+            const seg = new St.Widget({ style: `border-radius: 2px; width: ${SEGMENT_W}px; height: 16px;` });
             segs.add_child(seg);
             this._segs.push(seg);
         }
-        this._dbLabel = new St.Label({ text: "", style: "min-width: 52px; text-align: right; font-feature-settings: 'tnum';",
-            y_align: Clutter.ActorAlign.CENTER });
-        lbox.add_child(segs);
         lbox.add_child(this._dbLabel);
+        lbox.add_child(segs);
+
+        // Battery right after the level, in the level's green: a body that
+        // fills with the charge, plus the small tip.
+        this._battery = new St.BoxLayout({ style: "spacing: 0;", y_align: Clutter.ActorAlign.CENTER });
+        this._batteryBody = new St.Widget({ layout_manager: new Clutter.BinLayout(),
+            style: `width: ${BATTERY_W}px; height: 16px; border-radius: 2px; background-color: rgba(255,255,255,0.12);` });
+        this._batteryFill = new St.Widget({ x_align: Clutter.ActorAlign.START, y_expand: true, x_expand: true });
+        this._batteryText = new St.Label({ text: "", x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
+            x_expand: true, style: "font-size: 8pt; font-weight: bold; color: #ffffff;" });
+        this._batteryBody.add_child(this._batteryFill);
+        this._batteryBody.add_child(this._batteryText);
+        this._battery.add_child(this._batteryBody);
+        this._battery.add_child(new St.Widget({ y_align: Clutter.ActorAlign.CENTER,
+            style: "width: 3px; height: 7px; border-radius: 0 2px 2px 0; background-color: rgba(255,255,255,0.12);" }));
+        lbox.add_child(this._battery);
         this.menu.box.add_child(lbox);
         this._paintLevel(null);
 
@@ -395,10 +415,31 @@ class MicDeckApplet extends Applet.IconApplet {
         this._restart.connect("activate", () => this._call("RestartReceiver"));
         this.menu.addMenuItem(this._restart);
 
-        this._input = new PopupMenu.PopupIconMenuItem(T.input, "audio-card-symbolic", St.IconType.SYMBOLIC, { reactive: false });
-        this._inputValue = new St.Label({ text: "", style: "color: rgba(255,255,255,0.6); max-width: 170px;" });
-        this._input.addActor(this._inputValue, { align: St.Align.END });
+        // Audio input: opens a list of every input; the dot marks the
+        // default, a click makes another one the default.
+        this._input = new PopupMenu.PopupSubMenuMenuItem(T.input);
+        this._inputValue = new St.Label({ text: "", y_align: Clutter.ActorAlign.CENTER,
+            style: "color: rgba(255,255,255,0.6); max-width: 170px; margin-right: 6px;" });
+        // Between the label and the arrow.
+        this._input.addActor(this._inputValue, { position: 1, expand: true, align: St.Align.END });
+        this._inputKey = "";
         this.menu.addMenuItem(this._input);
+    }
+
+    // Rebuilds the input list only when it changed, so an open list does
+    // not flicker with every state update.
+    _renderInputs(s) {
+        const inputs = s.inputs || [];
+        const key = JSON.stringify([inputs, s.inputName || null]);
+        if (key === this._inputKey) return;
+        this._inputKey = key;
+        this._input.menu.removeAll();
+        for (const input of inputs) {
+            const item = new PopupMenu.PopupMenuItem(input.dji ? `${input.label} · DJI` : input.label);
+            item.setOrnament(PopupMenu.OrnamentType.DOT, input.name === s.inputName);
+            item.connect("activate", () => this._call("SetDefaultInput", input.name));
+            this._input.menu.addMenuItem(item);
+        }
     }
 
     _render() {
@@ -438,6 +479,7 @@ class MicDeckApplet extends Applet.IconApplet {
 
         this._levelItem.actor.visible = running && !!s && s.receiver;
         if (!running || !s || s.muted) this._paintLevel(null);
+        this._paintBattery(running && s ? s.battery : null);
 
         const have = running && !!s;
         this._start.actor.visible = !running;
@@ -445,13 +487,14 @@ class MicDeckApplet extends Applet.IconApplet {
         this._dockDictation.actor.visible = have;
         this._dockMute.actor.visible = have;
         this._restart.actor.visible = have && s.receiver;
-        this._input.actor.visible = have && !!s.input;
+        this._input.actor.visible = have && (s.inputs || []).length > 0;
         if (have) {
             this._mute.setToggleState(s.muted === true);
             this._mute.setSensitive(s.muted !== null && s.muted !== undefined);
             this._dockDictation.setToggleState(!!s.dockDictation);
             this._dockMute.setToggleState(!!s.dockMute);
             this._inputValue.text = s.input || "";
+            this._renderInputs(s);
         }
     }
 
@@ -464,11 +507,25 @@ class MicDeckApplet extends Applet.IconApplet {
         const lit = db == null ? 0 : Math.round(Math.max(0, Math.min(1, (db - FLOOR_DB) / -FLOOR_DB)) * SEGMENTS);
         this._segs.forEach((seg, i) => {
             const share = (i + 1) / SEGMENTS;
-            const on = share <= 0.6 ? "#3ddc68" : share <= 0.85 ? "#ffc233" : "#ff4b4b";
+            const on = share <= 0.6 ? COLORS.ok : share <= 0.85 ? COLORS.warn : COLORS.error;
             const color = i < lit ? on : "rgba(255,255,255,0.12)";
-            seg.style = `border-radius: 2px; width: 9px; height: 16px; background-color: ${color};`;
+            seg.style = `border-radius: 2px; width: ${SEGMENT_W}px; height: 16px; background-color: ${color};`;
         });
-        this._dbLabel.text = db == null || db <= -119 ? "– dB" : `${Math.round(db)} dB`;
+        const silent = db == null || db <= -119;
+        const color = silent ? "rgba(255,255,255,0.45)" : db > LOUD_DB ? COLORS.warn : COLORS.ok;
+        this._dbLabel.text = silent ? "– dB" : `${Math.round(db)} dB`.replace("-", "\u2212");
+        this._dbLabel.style = `min-width: 54px; font-weight: bold; font-feature-settings: 'tnum'; color: ${color};`;
+    }
+
+    // The microphone's battery (the device reports six bars, no percent).
+    _paintBattery(battery) {
+        this._battery.visible = !!battery;
+        if (!battery) return;
+        const share = Math.max(0, Math.min(1, battery.bars / BATTERY_BARS));
+        const color = battery.low && !battery.charging ? COLORS.error : COLORS.ok;
+        const width = Math.round(share * BATTERY_W);
+        this._batteryFill.style = `border-radius: 2px; width: ${width}px; background-color: ${color};`;
+        this._batteryText.text = `${Math.round(share * 100)} %`;
     }
 
     on_applet_removed_from_panel() {

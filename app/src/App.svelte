@@ -246,6 +246,11 @@
     },
   };
 
+  /** The new default shows up with the next snapshot. */
+  async function setInput(nodeName: string) {
+    await backend?.setInput(nodeName);
+  }
+
   async function setAppSetting(setting: AppSettingName, on: boolean) {
     try {
       if (backend) appSettings = await backend.setAppSetting(setting, on);
@@ -377,7 +382,7 @@
       {:else if page === "diagnose"}
         <Diagnose {snapshot} />
       {:else}
-        <AppPage settings={appSettings} onchange={setAppSetting} onlanguage={setLanguage} />
+        <AppPage settings={appSettings} audio={snapshot.audio} onchange={setAppSetting} onlanguage={setLanguage} oninput={setInput} />
       {/if}
     {:else}
       <p class="muted">{t("Starte …", "Starting …")}</p>

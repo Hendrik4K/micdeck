@@ -4,7 +4,7 @@
 
 **The Linux app for the DJI Mic Mini: one glance tells you whether receiver and mic are on and whether sound is actually reaching your PC.**
 
-<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.42-2fd27a" alt="Version 0.1.42"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="Cloud: none"> <img src="https://img.shields.io/badge/License-MIT%20%7C%20Apache--2.0-555" alt="License"></p>
+<p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Version-0.1.43-2fd27a" alt="Version 0.1.43"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="Cloud: none"> <img src="https://img.shields.io/badge/License-MIT%20%7C%20Apache--2.0-555" alt="License"></p>
 
 <p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Pointer hovers the MicDeck panel icon, menu with live level, click opens MicDeck, noise cancelling switched on, settings opened"></p>
 

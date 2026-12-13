@@ -99,12 +99,15 @@
 
   // Status lights drawn over the pictures, like the ones on the devices:
   // power next to "MIC RX", one per microphone above "1"/"2", and the light
-  // on the microphone. Yellow blinks while the microphone is not connected.
+  // on the microphone. Yellow blinks while the microphone is not connected;
+  // muted, every green light turns red.
   type Light = "green" | "red" | "yellow" | "dark" | null;
-  const powerLight = $derived<Light>(!snapshot.receiver ? null : snapshot.receiver.switchedOff ? "red" : "green");
-  const unit1Light = $derived<Light>(!on ? null : tx1?.connected === true ? "green" : tx1?.connected === false ? "yellow" : null);
-  const unit2Light = $derived<Light>(on && tx2?.connected === true ? "green" : null);
-  const txLight = $derived<Light>(!on ? "dark" : tx1?.connected === true ? "green" : tx1?.connected === false ? "yellow" : "dark");
+  const muted = $derived(snapshot.audio.source?.muted === true);
+  const mutedRed = (l: Light): Light => (muted && l === "green" ? "red" : l);
+  const powerLight = $derived<Light>(mutedRed(!snapshot.receiver ? null : snapshot.receiver.switchedOff ? "red" : "green"));
+  const unit1Light = $derived<Light>(mutedRed(!on ? null : tx1?.connected === true ? "green" : tx1?.connected === false ? "yellow" : null));
+  const unit2Light = $derived<Light>(mutedRed(on && tx2?.connected === true ? "green" : null));
+  const txLight = $derived<Light>(mutedRed(!on ? "dark" : tx1?.connected === true ? "green" : tx1?.connected === false ? "yellow" : "dark"));
 
   /** Where the lights sit on the built-in pictures, in % of the picture. */
   const BUILTIN_LEDS: LedLayout = {
@@ -130,13 +133,12 @@
     return img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0;
   };
   const mark = (c: Check | undefined) => c?.level ?? "pending";
-  // Muted with nothing else wrong: still "Einsatzbereit" in green; the red
-  // accents show the mute. Details live on the Diagnose page.
+  // Muted with nothing else wrong: "Stummgeschaltet" in red, like the
+  // lights. Details live on the Diagnose page.
   const muteOnly = $derived(
-    snapshot.audio.source?.muted === true &&
-      snapshot.checks.every((c) => c.id === "mute" || c.id === "signal" || c.level === "ok" || c.level === "inactive"),
+    muted && snapshot.checks.every((c) => c.id === "mute" || c.id === "signal" || c.level === "ok" || c.level === "inactive"),
   );
-  const verdict = $derived(muteOnly ? { level: "ok" as const, title: t("Einsatzbereit", "Ready") } : snapshot.verdict);
+  const verdict = $derived(muteOnly ? { level: "error" as const, title: t("Stummgeschaltet", "Muted") } : snapshot.verdict);
   /** Charging: bar, blinking cell and bolt share one beat (see `sync`). */
   let unitsEl = $state<HTMLElement | null>(null);
   const chargeKey = $derived(snapshot.transmitters.map((x) => `${x.charging}:${x.battery?.bars}`).join(","));

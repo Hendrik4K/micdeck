@@ -1,18 +1,34 @@
 <script lang="ts">
-  import type { AppSettingName, AppSettings } from "../lib/types";
+  import type { AppSettingName, AppSettings, AudioView } from "../lib/types";
   import Switch from "../lib/ui/Switch.svelte";
   import LangFlags from "../lib/LangFlags.svelte";
   import { t, type Lang } from "../lib/i18n.svelte";
 
   let {
     settings,
+    audio,
     onchange,
     onlanguage,
+    oninput,
   }: {
     settings: AppSettings | null;
+    audio: AudioView;
     onchange: (setting: AppSettingName, on: boolean) => void;
     onlanguage: (lang: Lang) => void;
+    oninput: (nodeName: string) => Promise<void>;
   } = $props();
+
+  let inputError = $state<string | null>(null);
+  async function pickInput(e: Event) {
+    const select = e.currentTarget as HTMLSelectElement;
+    inputError = null;
+    try {
+      await oninput(select.value);
+    } catch (err) {
+      inputError = err instanceof Error ? err.message : String(err);
+      select.value = audio.defaultInput?.nodeName ?? "";
+    }
+  }
 
   const rows = $derived<{ id: AppSettingName; label: string; description: string }[]>([
     {
@@ -52,6 +68,19 @@
           <span class="desc">{t("Gilt für das Fenster, das Panel-Menü und die Hinweise.", "Applies to the window, the panel menu and notifications.")}</span>
         </div>
         <LangFlags {onlanguage} />
+      </div>
+      <div class="row">
+        <div class="text">
+          <span class="label">{t("Audioeingang", "Audio input")}</span>
+          <span class="desc">{t("Das Standard-Mikrofon von Linux: Programme nehmen von hier auf, wenn du nichts anderes wählst.", "Linux's default microphone: programs record from it unless you pick another one.")}</span>
+          {#if inputError}<span class="why err">{inputError}</span>{/if}
+        </div>
+        <select class="input" value={audio.defaultInput?.nodeName ?? ""} disabled={audio.inputs.length === 0} onchange={pickInput} aria-label={t("Audioeingang", "Audio input")}>
+          {#if !audio.defaultInput}<option value="" disabled>{t("Keins festgelegt", "None set")}</option>{/if}
+          {#each audio.inputs as input (input.nodeName)}
+            <option value={input.nodeName}>{input.description}{input.isDji ? " · DJI" : ""}</option>
+          {/each}
+        </select>
       </div>
       {#each rows as row (row.id)}
         {@const locked = row.id === "autostart" && !settings.autostartAvailable}
@@ -119,6 +148,23 @@
   .why {
     font-size: 12px;
     color: var(--text-3);
+  }
+  .err {
+    color: var(--error);
+  }
+  .input {
+    max-width: 280px;
+    padding: 7px 10px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: var(--surface-3);
+    color: var(--text);
+    font: inherit;
+    font-size: 13.5px;
+  }
+  .input:focus-visible {
+    outline: 2px solid var(--accent, var(--ok));
+    outline-offset: 1px;
   }
   .note {
     margin: 10px 0 0;

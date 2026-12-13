@@ -4,7 +4,7 @@
 //! travelling outwards), then a progress bar while the message is sent, then
 //! a tick. Tauri's own tray gets no click events on Cinnamon, hence ksni.
 
-use ksni::menu::{CheckmarkItem, StandardItem};
+use ksni::menu::{CheckmarkItem, RadioGroup, RadioItem, StandardItem, SubMenu};
 use std::time::{Duration, Instant};
 
 use ksni::{Icon, MenuItem, Status, ToolTip, Tray};
@@ -28,6 +28,10 @@ pub struct MicTray {
     pub level_text: Option<String>,
     /// The Cinnamon applet shows MicDeck instead (see `panel_bus`).
     pub hidden: bool,
+    /// Inputs to choose the default microphone from: node name, label.
+    pub inputs: Vec<(String, String)>,
+    /// Node name of the current default input.
+    pub input: Option<String>,
 }
 
 /// The peak level as a small bar for the tooltip, e.g. `▮▮▮▮▮▮▯▯▯▯▯▯  −31 dBFS`.
@@ -239,6 +243,7 @@ impl Tray for MicTray {
                 ..Default::default()
             }
             .into(),
+            self.input_menu(),
             MenuItem::Separator,
             CheckmarkItem {
                 label: tr("Diktat über Ladecase (Claude)", "Dictation via charging case (Claude)").into(),
@@ -286,6 +291,36 @@ impl Tray for MicTray {
             }
             .into(),
         ]
+    }
+}
+
+impl MicTray {
+    /// "Audio input" with one radio item per input; picking one makes it
+    /// the desktop's default microphone.
+    fn input_menu(&self) -> MenuItem<Self> {
+        let selected = self.inputs.iter().position(|(name, _)| Some(name) == self.input.as_ref()).unwrap_or(usize::MAX);
+        SubMenu {
+            label: tr("Audioeingang", "Audio input").into(),
+            enabled: !self.inputs.is_empty(),
+            submenu: vec![RadioGroup {
+                selected,
+                select: Box::new(|t: &mut Self, i| {
+                    if let Some((name, _)) = t.inputs.get(i).cloned() {
+                        off_tray(&t.app, move |app| {
+                            let _ = crate::choose_input(app, &name);
+                        });
+                    }
+                }),
+                options: self
+                    .inputs
+                    .iter()
+                    .map(|(_, label)| RadioItem { label: label.replace('_', "__"), ..Default::default() })
+                    .collect(),
+            }
+            .into()],
+            ..Default::default()
+        }
+        .into()
     }
 }
 

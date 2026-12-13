@@ -7,7 +7,8 @@
 //! - Signal `Level(d)`: input peak in dBFS, about ten times a second, only
 //!   while the applet is there.
 //! - Methods `SetMuted(b)`, `ShowWindow()`, `RestartReceiver()`,
-//!   `SetAppSetting(s, b)` (`dockDictation`, `dockMute`, `autostart`).
+//!   `SetAppSetting(s, b)` (`dockDictation`, `dockMute`, `autostart`),
+//!   `SetDefaultInput(s)` (a node name from `inputs`).
 //!
 //! While the applet owns [`APPLET_NAME`], the StatusNotifierItem goes passive
 //! so the panel doesn't show MicDeck twice.
@@ -47,6 +48,12 @@ pub struct PanelState {
     pub capturing: bool,
     /// The desktop's default input.
     pub input: Option<String>,
+    /// Its PipeWire node name.
+    pub input_name: Option<String>,
+    /// Every input the default can be set to.
+    pub inputs: Vec<PanelInput>,
+    /// Microphone 1's battery while it is connected.
+    pub battery: Option<PanelBattery>,
     /// `idle`, `recording`, `sending` or `sent`.
     pub dictation: String,
     pub dock_dictation: bool,
@@ -55,6 +62,23 @@ pub struct PanelState {
     pub simulated: bool,
     /// "de" or "en": the applet speaks the app's language.
     pub lang: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelInput {
+    pub name: String,
+    pub label: String,
+    pub dji: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelBattery {
+    /// Filled bars out of six.
+    pub bars: u8,
+    pub charging: bool,
+    pub low: bool,
 }
 
 static CONN: OnceLock<Connection> = OnceLock::new();
@@ -90,6 +114,13 @@ impl Panel {
         if let Some(engine) = self.app.try_state::<crate::engine::Engine>() {
             engine.restart_receiver();
         }
+    }
+
+    fn set_default_input(&self, name: String) {
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            let _ = crate::choose_input(&app, &name);
+        });
     }
 
     fn set_app_setting(&self, name: &str, on: bool) {

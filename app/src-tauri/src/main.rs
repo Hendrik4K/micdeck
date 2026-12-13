@@ -194,6 +194,23 @@ fn set_default_input(engine: tauri::State<'_, Engine>) -> Result<(), String> {
     setup::set_default_input(source.id)
 }
 
+/// Makes any input MicDeck lists Linux's default microphone.
+#[tauri::command(async)]
+fn set_input(app: AppHandle, node_name: String) -> Result<(), String> {
+    choose_input(&app, &node_name)
+}
+
+/// Sets the default microphone, but only to an input PipeWire listed.
+pub(crate) fn choose_input(app: &AppHandle, node_name: &str) -> Result<(), String> {
+    let known = app
+        .try_state::<Engine>()
+        .is_some_and(|e| e.snapshot().audio.inputs.iter().any(|i| i.node_name == node_name));
+    if !known {
+        return Err(micdeck_core::lang::tr("Diesen Eingang gibt es nicht mehr.", "This input is gone.").into());
+    }
+    setup::set_default_input_by_name(node_name).inspect_err(|e| log::warn!("default input: {e}"))
+}
+
 #[tauri::command]
 fn get_app_settings(app: AppHandle) -> AppSettingsView {
     app_settings(&app)
@@ -259,6 +276,19 @@ fn publish_panel(_app: &AppHandle, snapshot: &Snapshot) {
         p.restarting = snapshot.restarting;
         p.capturing = snapshot.audio.source.as_ref().is_some_and(|s| !s.capture_apps.is_empty());
         p.input = snapshot.audio.default_input.as_ref().map(|i| i.description.clone());
+        p.input_name = snapshot.audio.default_input.as_ref().map(|i| i.node_name.clone());
+        p.inputs = snapshot
+            .audio
+            .inputs
+            .iter()
+            .map(|i| panel_bus::PanelInput { name: i.node_name.clone(), label: i.description.clone(), dji: i.is_dji })
+            .collect();
+        p.battery = snapshot
+            .transmitters
+            .iter()
+            .find(|t| t.unit == 1 && t.connected == Some(true))
+            .and_then(|t| t.battery.as_ref())
+            .map(|b| panel_bus::PanelBattery { bars: b.bars, charging: b.charging, low: b.low || b.critical });
         p.simulated = snapshot.simulated;
         if p.dictation.is_empty() {
             p.dictation = "idle".into();
@@ -606,16 +636,21 @@ fn main() {
                         check_mute_watch(muted);
                         check_release(&handle, &snapshot);
                         let measuring = matches!(snapshot.meter, micdeck_core::MeterState::Running { .. });
-                        let tray_text = (v.level, v.title.clone(), v.detail.clone(), muted, measuring);
+                        let inputs: Vec<(String, String)> =
+                            snapshot.audio.inputs.iter().map(|i| (i.node_name.clone(), i.description.clone())).collect();
+                        let input = snapshot.audio.default_input.as_ref().map(|i| i.node_name.clone());
+                        let tray_text = (v.level, v.title.clone(), v.detail.clone(), muted, measuring, inputs, input);
                         let mut last = last_tray.lock().unwrap_or_else(|p| p.into_inner());
                         if last.as_ref() != Some(&tray_text) {
                             if let Some(tray) = handle.try_state::<TrayState>().and_then(|t| t.0.clone()) {
-                                let (level, title, detail, muted, measuring) = tray_text.clone();
+                                let (level, title, detail, muted, measuring, inputs, input) = tray_text.clone();
                                 tray.update(|t| {
                                     t.level = level;
                                     t.title = title;
                                     t.detail = detail;
                                     t.muted = muted;
+                                    t.inputs = inputs;
+                                    t.input = input;
                                     if !measuring {
                                         t.level_text = None;
                                     }
@@ -662,6 +697,8 @@ fn main() {
                 muted: None,
                 level_text: None,
                 hidden: false,
+                inputs: Vec::new(),
+                input: None,
             }
             .spawn();
             let tray = match tray {
@@ -721,6 +758,7 @@ fn main() {
             setup_steps,
             run_setup,
             set_default_input,
+            set_input,
             start_page,
             device_images,
             set_device_image,
