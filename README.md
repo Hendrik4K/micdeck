@@ -18,7 +18,7 @@ DJI ships no desktop app for the Mic Mini. MicDeck fills the gap: it reads the r
 
 <p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-Setup-x64.exe"><img src="docs/badges/download-windows.svg" height="64" alt="Download for Windows 11 – free, no admin rights"></a></p>
 
-> This page describes the current source code, version 0.1.52. The download can be a little older: the version badge above shows what you get.
+> This page describes the current source code, version 0.1.53. The download can be a little older: the version badge above shows what you get.
 
 <details>
 <summary><b>🚀 Quick start</b></summary>
@@ -172,7 +172,7 @@ No accounts, no cloud, no telemetry. MicDeck only goes online when you click the
 
 | Part | Status |
 |---|---|
-| Automated tests (protocol, readiness rules, setting rules, level maths, speech detection, PipeWire, charging case) | ✅ 144 passed on Windows; Linux and Windows run on every push |
+| Automated tests (protocol, readiness rules, setting rules, level maths, speech detection, PipeWire, charging case) | ✅ 147 passed on Windows; Linux and Windows run on every push |
 | All 11 writable settings switched and restored on real hardware, each acknowledged and read back within 0.1–0.2 s | ✅ firmware 02.03.17.00 |
 | Plug, unplug, replug while running | ✅ on the device |
 | Mute button flips the receiver's switch, warning when another program unmutes | ✅ on the device |
@@ -222,7 +222,9 @@ Start-Process "$env:LOCALAPPDATA\MicDeck\micdeck.exe" '--winusb=remove' -Verb Ru
 
 **Easy on the graphics card:** moving parts run at 30 frames per second. When the window is covered or minimized, or another program runs in full screen, MicDeck stops drawing and carries on as soon as you look at it again.
 
-Linux only: charging-case dictation, the panel applet and start at login.
+**Start with Windows:** off by default, a switch on the *App* page. MicDeck then starts in the background with just its taskbar icon. The switch sets one entry for your user account (`HKCU\…\CurrentVersion\Run`), which "Remove" in the setup takes away again.
+
+Linux only: charging-case dictation and the panel applet.
 
 **Setup:** a Windows 11 wizard in light or dark, German or English, like Windows itself. An update quits the running MicDeck, backs up your settings (`settings.backup.json` next to them), keeps them and starts MicDeck again. Started again with the same version, the setup offers **Change** (Start menu entry, desktop icon), **Repair** and **Remove**; a desktop icon you deleted stays deleted. "Remove" asks whether to delete your settings too. If a step fails, "Report a problem" opens a prepared GitHub issue and shows the setup log (`%TEMP%\MicDeck-Setup.log`). For scripts: `MicDeck-Setup-x64.exe /S` installs or updates without questions (`/NS` without shortcuts, `/R` starts MicDeck afterwards), `uninstall.exe /S` removes it (`/DELETEDATA` deletes the settings as well).
 

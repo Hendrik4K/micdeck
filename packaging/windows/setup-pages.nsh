@@ -183,6 +183,7 @@ Var PgStep
   !insertmacro StepBusy rapps
   DeleteRegKey HKCU "${UNINSTKEY}"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
   DeleteRegKey HKCU "${MANUPRODUCTKEY}"
   DeleteRegKey /ifempty HKCU "${MANUKEY}"
   !insertmacro StepOk rapps

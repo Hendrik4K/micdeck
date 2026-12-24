@@ -53,7 +53,7 @@
   </button>
   <div class="sub" class:ended={end !== undefined}>
     {#each items as item, i (item.id)}
-      {#if i > 0}<span class="divider" aria-hidden="true"></span>{/if}
+      {#if i > 0}<span class="divider" class:off={page === item.id || page === items[i - 1].id} aria-hidden="true"></span>{/if}
       <button class:active={page === item.id} aria-current={page === item.id ? "page" : undefined} onclick={() => onselect(item.id)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={item.icon} /></svg>
         <span>{item.label}</span>
@@ -191,6 +191,11 @@
     height: 18px;
     margin: 0 4px;
     background: var(--line-2);
+    transition: opacity 160ms;
+  }
+  /* The edge of the open tab divides already. */
+  .divider.off {
+    opacity: 0;
   }
   svg {
     flex: none;

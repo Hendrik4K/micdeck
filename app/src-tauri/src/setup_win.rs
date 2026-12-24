@@ -5,7 +5,6 @@
 //! control interface (see `usb_link::winusb`). The window offers that one by
 //! itself while the receiver reports "no driver", so it is not listed here.
 
-use std::path::PathBuf;
 
 use micdeck_core::lang::tr;
 use serde::Serialize;
@@ -73,6 +72,3 @@ pub fn set_default_input_by_name(endpoint_id: &str) -> Result<(), String> {
 
 pub fn refresh() {}
 
-pub fn launcher() -> std::io::Result<PathBuf> {
-    std::env::current_exe()
-}

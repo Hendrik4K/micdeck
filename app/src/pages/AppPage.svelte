@@ -34,9 +34,9 @@
   }
 
   // Left out on Windows on purpose: dictation presses keys in another
-  // program, autostart is not wanted there. Muting in the case needs to know
-  // where the transmitter is, so only with the receiver's status.
-  const hiddenOnWindows = $derived<AppSettingName[]>(["dockDictation", "autostart", ...(hasStatus ? [] : ["dockMute" as const])]);
+  // program. Muting in the case needs to know where the transmitter is, so
+  // only with the receiver's status.
+  const hiddenOnWindows = $derived<AppSettingName[]>(["dockDictation", ...(hasStatus ? [] : ["dockMute" as const])]);
   const allRows = $derived<{ id: AppSettingName; label: string; description: string }[]>([
     {
       id: "dockDictation",
@@ -64,11 +64,16 @@
     },
     {
       id: "autostart",
-      label: t("Beim Anmelden starten", "Start at login"),
-      description: t(
-        "Startet MicDeck nach dem Anmelden im Hintergrund, nur mit dem Symbol im Panel.",
-        "Starts MicDeck in the background after login, with just the icon in the panel.",
-      ),
+      label: IS_WINDOWS ? t("Mit Windows starten", "Start with Windows") : t("Beim Anmelden starten", "Start at login"),
+      description: IS_WINDOWS
+        ? t(
+            "Startet MicDeck nach dem Anmelden im Hintergrund, nur mit dem Symbol in der Taskleiste.",
+            "Starts MicDeck in the background after you sign in, with just the icon in the taskbar.",
+          )
+        : t(
+            "Startet MicDeck nach dem Anmelden im Hintergrund, nur mit dem Symbol im Panel.",
+            "Starts MicDeck in the background after login, with just the icon in the panel.",
+          ),
     },
   ]);
   const rows = $derived(allRows.filter((r) => (IS_WINDOWS ? !hiddenOnWindows.includes(r.id) : r.id !== "sideButtonMute")));

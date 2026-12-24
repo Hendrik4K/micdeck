@@ -18,6 +18,8 @@
   let images = $state<DeviceImages>({ receiver: null, transmitter: null, leds: null });
   let failure = $state<string | null>(null);
   let page = $state<Page>(storedPage());
+  /** The page picked last: its tab lights up at once, the page follows. */
+  let aim = $state<Page>(storedPage());
   /** Wall clock for fading out setting feedback. */
   let now = $state(Date.now());
   let backend: Backend | undefined;
@@ -30,55 +32,62 @@
   const DESIGN_WIDTH = 1240;
   // One dark frame holds the bar and, below it, the page's first panel, as
   // wide as that panel. The active page's tab runs down into that panel like
-  // an index card. Switching pages folds it all up and open again (see `go`).
+  // an index card. On a page change the tab slides over and the sheet behind
+  // the first panel stays and takes the new height, so the window is never
+  // empty (see `go`).
   /** Space between the frame's edge and the bar. */
   const FRAME_PAD = 6;
-  const FOLD_MS = 240;
-  const MOVE_MS = 220;
-  const FADE_MS = 170;
-  const FOLD_EASING = "cubic-bezier(0.3, 0.7, 0.2, 1)";
+  const OUT_MS = 80;
+  const IN_MS = 200;
+  /** As long as the frame's transition of its height. */
+  const MORPH_MS = 180;
+  const EASING = "cubic-bezier(0.3, 0.7, 0.2, 1)";
   let mainEl = $state<HTMLElement | null>(null);
   let header = $state<HTMLElement | null>(null);
-  let frame = $state<{ top: number; height: number } | null>(null);
-  let tab = $state<{ left: number; top: number; width: number; height: number; radius: string } | null>(null);
+  let frame = $state<{ top: number; height: number; bar: number } | null>(null);
+  let tab = $state<{ left: number; top: number; width: number; height: number; radius: string; atRight: boolean } | null>(null);
   /** How far the tab reaches under the panel, behind its rounded corners. */
   const TAB_OVERLAP = 24;
-  /** Folded up during a page change: frame and tab end at the bar. */
-  let folded = $state(false);
   let observer: ResizeObserver | undefined;
   let observedPanel: HTMLElement | null = null;
+
+  /** Position within the header. `offsetLeft` counts from the next
+   *  positioned element, for the tabs that is their own row. */
+  function inHeader(el: HTMLElement): { left: number; top: number } {
+    let left = 0;
+    let top = 0;
+    for (let e: HTMLElement | null = el; e && e !== header; e = e.offsetParent as HTMLElement | null) {
+      left += e.offsetLeft;
+      top += e.offsetTop;
+    }
+    return { left, top };
+  }
 
   async function measureFrame() {
     await tick();
     if (!header || !mainEl) return;
     const top = header.offsetTop - FRAME_PAD;
-    const panel = folded ? null : mainEl.querySelector<HTMLElement>(".page > :first-child");
+    const panel = mainEl.querySelector<HTMLElement>(".page > :first-child");
     const bottom = panel ? panel.offsetTop + panel.offsetHeight : header.offsetTop + header.offsetHeight + FRAME_PAD;
-    frame = { top, height: bottom - top };
+    frame = { top, height: bottom - top, bar: (panel ? panel.offsetTop : bottom) - top };
     const active = header.querySelector<HTMLElement>('nav button[aria-current="page"]');
-    if (active && folded) {
-      // Folded up: a round bubble around the label, which then moves.
-      const height = active.offsetHeight - 12;
-      tab = {
-        left: active.offsetLeft + 4,
-        top: active.offsetTop + 6,
-        width: active.offsetWidth - 8,
-        height,
-        radius: `${height / 2}px`,
-      };
-    } else if (active) {
-      // Open: square at the bottom, running into the panel. MicDeck at the
-      // left end fills the frame's corner, so there is one curve, not two.
-      const atLeft = active.offsetLeft <= FRAME_PAD + 2;
-      const left = atLeft ? 0 : active.offsetLeft;
-      const tabTop = atLeft ? -FRAME_PAD : active.offsetTop;
-      const tabBottom = panel ? panel.offsetTop - header.offsetTop + TAB_OVERLAP : active.offsetTop + active.offsetHeight;
+    if (active) {
+      // Square at the bottom, running into the panel. A tab at either end
+      // fills the frame's corner, so there is one curve, not two.
+      const at = inHeader(active);
+      const atLeft = at.left <= FRAME_PAD + 2;
+      const left = atLeft ? 0 : at.left;
+      const atRight = at.left + active.offsetWidth >= header.clientWidth - FRAME_PAD - 2;
+      const right = atRight ? header.clientWidth : at.left + active.offsetWidth;
+      const tabTop = atLeft || atRight ? -FRAME_PAD : at.top;
+      const tabBottom = panel ? panel.offsetTop - header.offsetTop + TAB_OVERLAP : at.top + active.offsetHeight;
       tab = {
         left,
         top: tabTop,
-        width: active.offsetLeft + active.offsetWidth - left,
+        width: right - left,
         height: tabBottom - tabTop,
-        radius: atLeft ? "22px 14px 0 0" : "14px 14px 0 0",
+        radius: `${atLeft ? 22 : 14}px ${atRight ? 22 : 14}px 0 0`,
+        atRight,
       };
     } else {
       tab = null;
@@ -97,6 +106,8 @@
   }
   $effect(() => {
     void page;
+    void aim;
+    void i18n.lang;
     void snapshot?.simulated;
     void failure;
     measureFrame();
@@ -106,15 +117,17 @@
   // settings page is taller); the user only chooses the width.
   let pageObserver: ResizeObserver | undefined;
   let fitTimer = 0;
+  async function fitNow() {
+    window.clearTimeout(fitTimer);
+    const pageEl = mainEl?.querySelector<HTMLElement>(".page");
+    if (!pageEl || !backend) return;
+    const zoom = Number(document.documentElement.style.zoom || 1);
+    const bottom = pageEl.offsetTop + pageEl.offsetHeight + (ownFrame ? 14 : 22);
+    await backend.fitHeight(Math.ceil(bottom * zoom)).catch(() => {});
+  }
   function fitWindow() {
     window.clearTimeout(fitTimer);
-    fitTimer = window.setTimeout(() => {
-      const pageEl = mainEl?.querySelector<HTMLElement>(".page");
-      if (!pageEl || !backend) return;
-      const zoom = Number(document.documentElement.style.zoom || 1);
-      const bottom = pageEl.offsetTop + pageEl.offsetHeight + (ownFrame ? 14 : 22);
-      backend.fitHeight(Math.ceil(bottom * zoom)).catch(() => {});
-    }, 80);
+    fitTimer = window.setTimeout(fitNow, 80);
   }
   const ready = $derived(snapshot !== null);
   $effect(() => {
@@ -131,60 +144,52 @@
   });
 
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const parts = () => ({
-    panel: mainEl?.querySelector<HTMLElement>(".page > :first-child") ?? null,
-    rest: [...(mainEl?.querySelectorAll<HTMLElement>(".page > :not(:first-child)") ?? [])],
-  });
-  let switching = false;
-  let queued: Page | null = null;
+  const pageRoot = () => mainEl?.querySelector<HTMLElement>(".page") ?? null;
+  const firstPanel = () => mainEl?.querySelector<HTMLElement>(".page > :first-child") ?? null;
+  /** A page change is on its way: no scroll bar while the window is not yet
+   *  as high as the new page. */
+  let switching = $state(false);
+  let settle = 0;
 
-  /** Page change: the lower panels fade out while the first one folds up
-   *  with the frame; the tab moves over; the new panel folds open, then
-   *  its lower panels fade in. */
-  async function switchTo(next: Page) {
+  /** The old page fades out on its sheet, the sheet takes the height of the
+   *  new first panel, the new page fades in. A click in between goes on from
+   *  what is on screen, straight to the page picked last. */
+  async function followAim() {
+    window.clearTimeout(settle);
     switching = true;
-    const old = parts();
-    for (const el of old.rest) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, fill: "forwards" });
-    old.panel?.animate([{ clipPath: "inset(0 0 0 0)" }, { clipPath: "inset(0 0 100% 0)" }], {
-      duration: FOLD_MS,
-      delay: 60,
-      easing: FOLD_EASING,
-      fill: "forwards",
-    });
-    await wait(60);
-    folded = true;
-    await measureFrame();
-    await wait(FOLD_MS);
-
-    page = next;
-    remember(next);
-    await tick();
-    const fresh = parts();
-    if (fresh.panel) fresh.panel.style.clipPath = "inset(0 0 100% 0)";
-    for (const el of fresh.rest) el.style.opacity = "0";
-    await measureFrame();
-    await wait(MOVE_MS);
-
-    folded = false;
-    await measureFrame();
-    if (fresh.panel) {
-      const panel = fresh.panel;
-      panel.style.clipPath = "";
-      panel.animate([{ clipPath: "inset(0 0 100% 0)" }, { clipPath: "inset(0 0 0 0)" }], { duration: FOLD_MS, easing: FOLD_EASING });
+    const quick = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    while (page !== aim) {
+      const old = pageRoot();
+      let leaving: Animation | undefined;
+      if (old && !quick) {
+        // A page that has only just begun to show is gone sooner.
+        const from = Number(getComputedStyle(old).opacity);
+        leaving = old.animate([{ opacity: from }, { opacity: 0 }], { duration: OUT_MS * from, fill: "forwards" });
+        await wait(OUT_MS * from);
+      }
+      const before = firstPanel()?.offsetHeight ?? 0;
+      const here = aim;
+      page = here;
+      remember(here);
+      await tick();
+      if (mainEl) mainEl.scrollTop = 0;
+      const panel = firstPanel();
+      const more = (panel?.offsetHeight ?? 0) - before;
+      if (!quick) {
+        pageRoot()?.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: IN_MS, easing: "ease-out" });
+        if (more > 0) panel?.animate([{ clipPath: `inset(0 0 ${more}px 0 round 0 0 18px 18px)` }, { clipPath: "inset(0 0 0 0 round 0 0 18px 18px)" }], { duration: MORPH_MS, easing: EASING });
+      }
+      // Back on the page it left: that one must not stay faded out.
+      leaving?.cancel();
+      if (here === "app") backend?.appSettings().then((s) => (appSettings = s), () => {});
+      await Promise.all([measureFrame(), fitNow()]);
+      for (let ms = 0; ms < MORPH_MS && aim === here && !quick; ms += 30) await wait(30);
     }
-    await wait(FOLD_MS - 60);
-    for (const el of fresh.rest) {
-      el.style.opacity = "";
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS + 40 });
-    }
-    switching = false;
-    if (queued && queued !== page) {
-      const again = queued;
-      queued = null;
-      void switchTo(again);
-    }
-    queued = null;
+    // The window's new size arrives a moment after the call.
+    settle = window.setTimeout(() => (switching = false), 150);
+    running = false;
   }
+  let running = false;
 
   function storedPage(): Page {
     try {
@@ -196,11 +201,10 @@
   }
 
   function go(next: Page) {
-    if (switching) {
-      queued = next;
-    } else if (next !== page) {
-      void switchTo(next);
-    }
+    aim = next;
+    if (running || next === page) return;
+    running = true;
+    void followAim();
   }
 
   function remember(next: Page) {
@@ -358,7 +362,7 @@
         images = await backend.deviceImages().catch(() => images);
         setupSteps = await backend.setupSteps().catch(() => []);
         const asked = (await backend.startPage()) as Page | null;
-        if (asked && PAGES.includes(asked)) page = asked;
+        if (asked && PAGES.includes(asked)) page = aim = asked;
         if (closed) return;
         reportVisibility();
         document.addEventListener("visibilitychange", reportVisibility);
@@ -390,9 +394,11 @@
   <!-- The strip above the tabs. Tauri moves the window here and maximizes it
        on a double click. -->
   {#if ownFrame}<div class="grip" data-tauri-drag-region></div>{/if}
-  <main bind:this={mainEl} style:--sheet={page === "overview" ? "var(--surface)" : "var(--sheet-sub)"}>
+  <main bind:this={mainEl} class:switching style:--sheet={page === "overview" ? "var(--surface)" : "var(--sheet-sub)"}>
     {#if frame}
-      <div class="frame" style:top="{frame.top}px" style:height="{frame.height}px"></div>
+      <div class="frame" style:top="{frame.top}px" style:height="{frame.height}px">
+        <div class="sheet" style:top="{frame.bar}px"></div>
+      </div>
     {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <header class="top" bind:this={header} onpointerdown={dragFrom}>
@@ -406,7 +412,7 @@
           style:--neck="{tab.height - TAB_OVERLAP}px"
           style:border-radius={tab.radius}
           class:at-left={tab.left === 0}
-          class:open={!folded}
+          class:at-right={tab.atRight}
         ></div>
       {/if}
       {#snippet windowButtons()}
@@ -417,7 +423,7 @@
           onclose={() => safe(backend?.closeWindow())}
         />
       {/snippet}
-      <Nav {page} diagnose={worst} muted={snapshot?.audio.source?.muted === true} onselect={go} end={ownFrame ? windowButtons : undefined} />
+      <Nav page={aim} diagnose={worst} muted={snapshot?.audio.source?.muted === true} onselect={go} end={ownFrame ? windowButtons : undefined} />
       {#if snapshot?.simulated}
         <div class="demo" role="status" title="{snapshot.demoLabel ?? t('Simulierte Daten', 'Simulated data')} – {t('keine echten Messwerte', 'no real measurements')}">
           <strong>Demo</strong>
@@ -516,8 +522,12 @@
     flex-direction: column;
     gap: 16px;
   }
+  main.switching {
+    overflow-y: hidden;
+  }
   .frame {
     position: absolute;
+    overflow: hidden;
     z-index: -1;
     /* As wide as the panels: no strips beside or below them. */
     left: var(--edge);
@@ -525,8 +535,18 @@
     border-radius: 22px;
     background: #1c1e21;
     transition:
-      height 240ms cubic-bezier(0.3, 0.7, 0.2, 1),
-      top 240ms ease;
+      height 180ms cubic-bezier(0.3, 0.7, 0.2, 1),
+      top 180ms ease;
+  }
+  /* Lies behind the first panel in the same colour and stays when the page
+     changes. */
+  .sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--sheet);
+    transition: background-color 220ms;
   }
   /* Index-card tab: exactly the panel colour and drawn behind the panel, so
      tab and panel read as one sheet. Small curves join it to the panel top. */
@@ -542,10 +562,6 @@
       height 240ms cubic-bezier(0.3, 0.7, 0.2, 1),
       border-radius 220ms,
       background-color 220ms;
-  }
-  .tab:not(.open)::before,
-  .tab:not(.open)::after {
-    display: none;
   }
   .tab::before,
   .tab::after {
@@ -563,7 +579,8 @@
     right: -12px;
     background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--sheet) 12px);
   }
-  .tab.at-left::before {
+  .tab.at-left::before,
+  .tab.at-right::after {
     display: none;
   }
   /* The first panel continues the tab: flat panel colour, no top edge. */
@@ -577,6 +594,9 @@
   }
   .top {
     position: relative;
+    /* Never lower than the bar: the window is fitted to the page while the
+       page may still be taller than the window. */
+    flex: none;
     display: flex;
     align-items: center;
     gap: 16px;

@@ -124,7 +124,11 @@
           )}
         </p>
       {/if}
-      <p class="file">{t("Die letzten 30 Minuten, auch in", "The last 30 minutes, also in")} <code>~/.local/state/micdeck/device-writes.log</code></p>
+      {#if IS_WINDOWS}
+        <p class="file">{t("Zeigt die letzten 30 Minuten.", "Shows the last 30 minutes.")}</p>
+      {:else}
+        <p class="file">{t("Die letzten 30 Minuten, auch in", "The last 30 minutes, also in")} <code>~/.local/state/micdeck/device-writes.log</code></p>
+      {/if}
     </section>
   </div>
 

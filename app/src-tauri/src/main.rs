@@ -19,6 +19,8 @@ mod setup;
 #[cfg_attr(windows, path = "tray_win.rs")]
 mod tray;
 #[cfg(windows)]
+mod autostart_win;
+#[cfg(windows)]
 mod tray_menu_win;
 #[cfg(windows)]
 mod window_frame_win;
@@ -278,7 +280,8 @@ fn app_settings(app: &AppHandle) -> AppSettingsView {
 /// the window has to redraw it.
 pub(crate) fn change_app_setting(app: &AppHandle, setting: AppSetting, on: bool, from_tray: bool) {
     if setting == AppSetting::Autostart {
-        if !settings::AUTOSTART_AVAILABLE {
+        // A demo is not the MicDeck that should start.
+        if !settings::AUTOSTART_AVAILABLE || app.state::<Engine>().snapshot().simulated {
             return;
         }
         if let Err(e) = settings::set_autostart(on) {
@@ -793,6 +796,10 @@ fn main() {
             if let Some(window) = app.get_webview_window("main") {
                 window_frame_win::prepare(&window);
                 window_rest_win::watch(app.handle());
+            }
+            #[cfg(windows)]
+            if live && settings::AUTOSTART_AVAILABLE {
+                autostart_win::refresh();
             }
             let loaded = settings::load();
             micdeck_core::lang::set(loaded.effective_language());

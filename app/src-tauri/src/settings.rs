@@ -1,7 +1,8 @@
 //! MicDeck's own settings (`~/.config/micdeck/settings.json`) and its
 //! autostart entry (`~/.config/autostart/micdeck.desktop`). Both live in the
 //! user's config folder; nothing else on the system is touched, and the
-//! autostart entry only exists while the user has switched it on.
+//! autostart entry only exists while the user has switched it on. On Windows
+//! it is a value in the registry (`autostart_win.rs`).
 
 use std::fs;
 use std::io;
@@ -111,6 +112,7 @@ fn settings_path() -> Option<PathBuf> {
     config_home().map(|c| c.join("micdeck").join("settings.json"))
 }
 
+#[cfg(not(windows))]
 fn autostart_path() -> Option<PathBuf> {
     config_home().map(|c| c.join("autostart").join("micdeck.desktop"))
 }
@@ -151,14 +153,19 @@ pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> io::Result<(
 /// loads its interface from the dev server, which isn't running at login.
 /// (`tauri build` enables `tauri/custom-protocol`, not this crate's feature
 /// of that name, so ask Tauri.)
-/// Not offered on Windows: MicDeck writes no autostart entry there.
-pub const AUTOSTART_AVAILABLE: bool = !tauri::is_dev() && !cfg!(windows);
+pub const AUTOSTART_AVAILABLE: bool = !tauri::is_dev();
 
+#[cfg(windows)]
+pub use crate::autostart_win::{enabled as autostart_enabled, set as set_autostart};
+
+#[cfg(not(windows))]
 pub fn autostart_enabled() -> bool {
     autostart_path().is_some_and(|p| p.exists())
 }
 
 /// Quote a path for the `Exec` key of a desktop entry.
+// Used on Linux only.
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn desktop_quote(path: &str) -> String {
     let mut out = String::from("\"");
     for c in path.chars() {
@@ -173,10 +180,8 @@ pub(crate) fn desktop_quote(path: &str) -> String {
     out.replace('\\', "\\\\").replace('%', "%%")
 }
 
+#[cfg(not(windows))]
 pub fn set_autostart(on: bool) -> io::Result<()> {
-    if cfg!(windows) {
-        return Err(io::Error::other("autostart is not offered on Windows"));
-    }
     let path = autostart_path().ok_or_else(|| io::Error::other("no config folder"))?;
     if !on {
         return match fs::remove_file(&path) {
@@ -195,8 +200,7 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
 /// if the program it names is gone (AppImage renamed or deleted, MicDeck
 /// moved to a package). Trying another MicDeck once must not take over a
 /// working autostart.
-// Called from the Linux setup only.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg(not(windows))]
 pub fn refresh_autostart() {
     let Some(path) = autostart_path() else { return };
     let Ok(current) = fs::read_to_string(&path) else { return };
@@ -226,6 +230,7 @@ pub(crate) fn exec_target(entry: &str) -> Option<std::path::PathBuf> {
     Some(path.into())
 }
 
+#[cfg(not(windows))]
 fn autostart_entry() -> io::Result<String> {
     // The AppImage file itself, not its temporary mount point.
     let exe = crate::setup::launcher()?;

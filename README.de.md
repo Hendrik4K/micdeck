@@ -18,7 +18,7 @@ DJI hat für das Mic Mini keine Desktop-App. MicDeck füllt die Lücke: Es liest
 
 <p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-Setup-x64.exe"><img src="docs/badges/download-windows-de.svg" height="64" alt="Download für Windows 11 – kostenlos, ohne Adminrechte"></a></p>
 
-> Diese Seite beschreibt den aktuellen Quellcode, Version 0.1.52. Der Download kann etwas älter sein: Das Versions-Schild oben zeigt, was du bekommst.
+> Diese Seite beschreibt den aktuellen Quellcode, Version 0.1.53. Der Download kann etwas älter sein: Das Versions-Schild oben zeigt, was du bekommst.
 
 <details>
 <summary><b>🚀 Schnellstart</b></summary>
@@ -172,7 +172,7 @@ Keine Konten, keine Cloud, keine Telemetrie. Ins Internet geht MicDeck nur, wenn
 
 | Teil | Stand |
 |---|---|
-| Automatische Tests (Protokoll, Ampel-Regeln, Sperrregeln, Pegel, Spracherkennung, PipeWire, Ladecase) | ✅ 144 bestanden unter Windows; Linux und Windows laufen bei jedem Push |
+| Automatische Tests (Protokoll, Ampel-Regeln, Sperrregeln, Pegel, Spracherkennung, PipeWire, Ladecase) | ✅ 147 bestanden unter Windows; Linux und Windows laufen bei jedem Push |
 | Alle 11 schaltbaren Einstellungen am echten Gerät umgeschaltet und zurückgestellt, jede bestätigt und nach 0,1–0,2 s zurückgelesen | ✅ Firmware 02.03.17.00 |
 | Einstecken, Abziehen, Wiedereinstecken im laufenden Betrieb | ✅ am Gerät |
 | Stumm-Knopf schaltet den Schalter im Empfänger, Warnung bei fremdem Entstummen | ✅ am Gerät |
@@ -222,7 +222,9 @@ Start-Process "$env:LOCALAPPDATA\MicDeck\micdeck.exe" '--winusb=remove' -Verb Ru
 
 **Schont die Grafikkarte:** Bewegte Teile laufen mit 30 Bildern pro Sekunde. Ist das Fenster verdeckt oder minimiert oder läuft ein anderes Programm im Vollbild, zeichnet MicDeck nichts und macht weiter, sobald du wieder hinschaust.
 
-Nur unter Linux: Ladecase-Diktat, Panel-Applet und Autostart.
+**Mit Windows starten:** ab Werk aus, ein Schalter auf der Seite „App“. MicDeck startet dann im Hintergrund, nur mit dem Symbol in der Taskleiste. Der Schalter setzt einen einzigen Eintrag für dein Benutzerkonto (`HKCU\…\CurrentVersion\Run`), „Entfernen“ im Setup nimmt ihn wieder weg.
+
+Nur unter Linux: Ladecase-Diktat und Panel-Applet.
 
 **Setup:** ein Windows-11-Assistent in hell oder dunkel, Deutsch oder Englisch, wie Windows selbst. Ein Update beendet das laufende MicDeck, sichert deine Einstellungen (`settings.backup.json` daneben), behält sie und startet MicDeck wieder. Mit derselben Version noch einmal gestartet bietet das Setup **Ändern** (Startmenü-Eintrag, Desktop-Symbol), **Reparieren** und **Entfernen**; ein Desktop-Symbol, das du gelöscht hast, bleibt gelöscht. „Entfernen“ fragt, ob die Einstellungen auch weg sollen. Scheitert ein Schritt, öffnet „Problem melden“ ein vorbereitetes GitHub-Issue und zeigt das Setup-Log (`%TEMP%\MicDeck-Setup.log`). Für Skripte: `MicDeck-Setup-x64.exe /S` installiert oder aktualisiert ohne Fragen (`/NS` ohne Verknüpfungen, `/R` startet MicDeck danach), `uninstall.exe /S` entfernt es (`/DELETEDATA` löscht auch die Einstellungen).
 
