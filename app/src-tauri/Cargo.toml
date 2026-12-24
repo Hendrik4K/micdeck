@@ -1,0 +1,45 @@
+[package]
+name = "micdeck"
+description = "MicDeck – Linux and Windows companion for the DJI Mic Mini"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "micdeck"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+env_logger = "0.11"
+# User-supplied device pictures are handed to the window as data URLs.
+base64 = "0.22"
+micdeck-core = { workspace = true }
+usb-link = { workspace = true }
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+audio-pw = { workspace = true }
+# Panel icon over StatusNotifierItem; Tauri's tray gets no clicks on Cinnamon.
+ksni = { version = "0.3.7", default-features = false, features = ["async-io", "blocking"] }
+# Presses Claude's dictation shortcut for the charging-case trigger.
+x11rb = { version = "0.14", features = ["xtest"] }
+# D-Bus service for the Cinnamon panel applet (same zbus as ksni).
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(windows)'.dependencies]
+audio-win = { workspace = true }
+# Windows uses Tauri's own tray icon.
+tauri = { version = "2", features = ["tray-icon"] }
+
+[features]
+# Enabled by `tauri build`: serve the bundled frontend instead of the dev server.
+custom-protocol = ["tauri/custom-protocol"]

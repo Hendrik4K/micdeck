@@ -1,0 +1,85 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MicDeck",
+  "version": "0.1.52",
+  "identifier": "local.micdeck",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MicDeck",
+        "visible": false,
+        "width": 1240,
+        "height": 780,
+        "minWidth": 744,
+        "minHeight": 300,
+        "backgroundColor": "#090b0d"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost",
+      "devCsp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "rpm",
+      "deb",
+      "appimage"
+    ],
+    "category": "Music",
+    "publisher": "Hendrik4K",
+    "homepage": "https://github.com/Hendrik4K/micdeck",
+    "shortDescription": "Shows whether your DJI Mic Mini is connected and sound comes through.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/64x64.png",
+      "icons/128x128.png",
+      "icons/256x256.png",
+      "icons/icon.png"
+    ],
+    "linux": {
+      "rpm": {
+        "depends": [
+          "libpipewire-0.3.so.0()(64bit)",
+          "libc.so.6(GLIBC_2.39)(64bit)"
+        ],
+        "desktopTemplate": "../../packaging/micdeck.desktop.hbs",
+        "files": {
+          "/usr/lib/udev/rules.d/70-micdeck.rules": "../../packaging/70-micdeck.rules",
+          "/usr/share/cinnamon/applets/micdeck@hendrik4k": "../../packaging/cinnamon/micdeck@hendrik4k"
+        },
+        "postInstallScript": "../../packaging/rpm-post.sh",
+        "postRemoveScript": "../../packaging/rpm-post.sh"
+      },
+      "deb": {
+        "depends": [
+          "libpipewire-0.3-0",
+          "pipewire-bin",
+          "libc6 (>= 2.39)"
+        ],
+        "section": "sound",
+        "desktopTemplate": "../../packaging/micdeck.desktop.hbs",
+        "files": {
+          "/usr/lib/udev/rules.d/70-micdeck.rules": "../../packaging/70-micdeck.rules",
+          "/usr/share/cinnamon/applets/micdeck@hendrik4k": "../../packaging/cinnamon/micdeck@hendrik4k"
+        },
+        "postInstallScript": "../../packaging/rpm-post.sh",
+        "postRemoveScript": "../../packaging/rpm-post.sh"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
+    "license": "MIT OR Apache-2.0",
+    "licenseFile": "../../LICENSE-MIT",
+    "longDescription": "MicDeck is a companion app for the DJI Mic Mini on Linux: readiness at a glance, level meter, mute, receiver and transmitter settings, battery and a panel icon. Runs locally, no accounts, no cloud."
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray-menu",
+  "description": "Windows only: the right-click menu of the taskbar icon hears events and says what was clicked.",
+  "platforms": ["windows"],
+  "windows": ["menu"],
+  "permissions": ["core:event:default"]
+}
