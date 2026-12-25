@@ -25,6 +25,8 @@ mod autostart_win;
 #[cfg(windows)]
 mod tray_menu_win;
 #[cfg(windows)]
+mod tray_shake_win;
+#[cfg(windows)]
 mod window_frame_win;
 #[cfg(windows)]
 mod window_rest_win;

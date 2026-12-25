@@ -1,5 +1,6 @@
 //! Tray icon on Windows (Tauri's own tray): the MicDeck icon in the status
-//! colour (a turning spinner while loading), the level card while the mouse is
+//! colour (a turning spinner while loading, a short shiver when the microphone
+//! is muted or live again, `tray_shake_win.rs`), the level card while the mouse is
 //! on it (`level_card_win.rs`), left click shows or hides the window, right
 //! click opens MicDeck's own menu (`tray_menu_win.rs`). Windows' plain menu is
 //! only built if that one can't be shown.
@@ -7,6 +8,7 @@
 use std::ffi::c_void;
 use std::fmt;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,6 +21,7 @@ use tauri::{AppHandle, Manager, Wry};
 
 use crate::level_card_win;
 use crate::tray_menu_win::{self, Action};
+use crate::tray_shake_win;
 
 pub struct MicTray {
     pub app: AppHandle,
@@ -109,6 +112,19 @@ fn size_index() -> usize {
     SIZES.iter().position(|&s| s >= want).unwrap_or(SIZES.len() - 1)
 }
 
+/// Windows' setting "Animation effects".
+fn animations_on() -> bool {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, value: *mut c_void, flags: u32) -> i32;
+    }
+    const SPI_GETCLIENTAREAANIMATION: u32 = 0x1042;
+    let mut on = 1i32;
+    // SAFETY: writes one BOOL into `on`.
+    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+    ok == 0 || on != 0
+}
+
 /// What the icon currently shows; only a change touches the tray.
 #[derive(Clone, PartialEq)]
 struct Look {
@@ -125,6 +141,13 @@ struct Look {
 }
 
 impl Look {
+    /// The microphone was just muted or is live again: the icon shivers from
+    /// `old` to this look. Not while loading, and not for a new device.
+    fn shakes_after(&self, old: &Look) -> bool {
+        let flipped = matches!((old.muted, self.muted), (Some(a), Some(b)) if a != b);
+        flipped && old.icon != self.icon && old.icon != "pending" && self.icon != "pending"
+    }
+
     fn menu_state(&self) -> tray_menu_win::State {
         let input = |(name, label): &(String, String)| tray_menu_win::Input {
             name: name.clone(),
@@ -223,8 +246,17 @@ impl MicTray {
             .on_menu_event(on_menu)
             .build(&app)
             .map_err(TrayError)?;
-        Ok(Handle { tray: Arc::new(Mutex::new(self)), icon, shown: Arc::new(Mutex::new(Some(look))) })
+        Ok(Handle { tray: Arc::new(Mutex::new(self)), icon, shown: Arc::new(Mutex::new(Some(look))), drawing: Arc::default() })
     }
+}
+
+/// One picture of the shiver. Drawn from the 32 px icons, which look like
+/// the smaller ones but have more detail to move.
+fn shake_image(from: &str, to: &str, t: f32) -> Image<'static> {
+    const SOURCE: usize = 3;
+    let out = SIZES[size_index()];
+    let icon = |name: &str| BITMAPS.iter().find(|(n, _)| *n == name).map_or(&[][..], |(_, b)| b[SOURCE]);
+    Image::new_owned(tray_shake_win::frame(icon(from), icon(to), SIZES[SOURCE], out, t), out, out)
 }
 
 fn image(name: &str, frame: usize) -> Image<'static> {
@@ -334,11 +366,13 @@ pub struct Handle<T> {
     tray: Arc<Mutex<T>>,
     icon: TrayIcon,
     shown: Arc<Mutex<Option<Look>>>,
+    /// Counts changes of the icon, so a running shiver notices a newer one.
+    drawing: Arc<AtomicU32>,
 }
 
 impl<T> Clone for Handle<T> {
     fn clone(&self) -> Self {
-        Self { tray: self.tray.clone(), icon: self.icon.clone(), shown: self.shown.clone() }
+        Self { tray: self.tray.clone(), icon: self.icon.clone(), shown: self.shown.clone(), drawing: self.drawing.clone() }
     }
 }
 
@@ -356,7 +390,13 @@ impl Handle<MicTray> {
             let old = shown.replace(look.clone());
             drop(shown);
             if old.as_ref().is_none_or(|o| o.icon != look.icon || o.frame != look.frame) {
-                let _ = self.icon.set_icon(Some(image(look.icon, look.frame)));
+                let drawing = self.drawing.fetch_add(1, Ordering::SeqCst) + 1;
+                match &old {
+                    Some(old) if look.shakes_after(old) && animations_on() => self.shake(drawing, old.icon, look.icon),
+                    _ => {
+                        let _ = self.icon.set_icon(Some(image(look.icon, look.frame)));
+                    }
+                }
             }
             if old.as_ref().is_none_or(|o| o.tooltip != look.tooltip) {
                 let _ = self.icon.set_tooltip(Some(&look.tooltip));
@@ -372,6 +412,34 @@ impl Handle<MicTray> {
             }
         }
         Some(result)
+    }
+
+    /// Lets the icon shiver from one look to the next, on a thread of its own
+    /// that lives for less than a second.
+    fn shake(&self, drawing: u32, from: &'static str, to: &'static str) {
+        let handle = self.clone();
+        let run = move || {
+            let start = Instant::now();
+            let newest = || handle.drawing.load(Ordering::SeqCst) == drawing;
+            loop {
+                let t = start.elapsed().as_secs_f32() / tray_shake_win::LENGTH.as_secs_f32();
+                if t >= 1.0 || !newest() {
+                    break;
+                }
+                let _ = handle.icon.set_icon(Some(shake_image(from, to, t)));
+                std::thread::sleep(tray_shake_win::STEP);
+            }
+            // Always ends with what is right now. A newer change may have
+            // drawn its icon just before the last picture from here.
+            let shown = handle.shown.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|l| (l.icon, l.frame));
+            if let Some((icon, frame)) = shown {
+                let _ = handle.icon.set_icon(Some(image(icon, frame)));
+            }
+        };
+        if let Err(e) = std::thread::Builder::new().name("tray-shake".into()).spawn(run) {
+            log::warn!("tray icon cannot shake: {e}");
+            let _ = self.icon.set_icon(Some(image(to, 0)));
+        }
     }
 
     fn redraw_menu(&self) {
@@ -401,6 +469,36 @@ impl fmt::Display for TrayError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn look(icon: &'static str, muted: Option<bool>) -> Look {
+        Look { icon, frame: 0, tooltip: String::new(), muted, inputs: vec![], input: None, lang: "de", plain_menu: false }
+    }
+
+    #[test]
+    fn shakes_only_when_the_mute_switches() {
+        let (live, muted) = (look("ok", Some(false)), look("muted", Some(true)));
+        assert!(muted.shakes_after(&live) && live.shakes_after(&muted));
+        assert!(!look("warn", Some(false)).shakes_after(&live), "another status");
+        assert!(!muted.shakes_after(&look("error", None)), "a device that was just plugged in");
+        assert!(!muted.shakes_after(&look("pending", Some(false))), "loading");
+    }
+
+    /// Writes the pictures of the shiver to `target/shake` for a look at them:
+    /// `cargo test -p micdeck -- --ignored shake_pictures`.
+    #[test]
+    #[ignore = "writes files"]
+    fn shake_pictures() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shake");
+        std::fs::create_dir_all(&dir).unwrap();
+        let icon = |name: &str| BITMAPS.iter().find(|(n, _)| *n == name).unwrap().1[3];
+        let steps = (tray_shake_win::LENGTH.as_millis() / tray_shake_win::STEP.as_millis()) as usize;
+        for (name, from, to) in [("mute", "ok", "muted"), ("unmute", "muted", "ok")] {
+            for out in [16, 32, 128] {
+                let all: Vec<u8> = (0..=steps).flat_map(|i| tray_shake_win::frame(icon(from), icon(to), 32, out, i as f32 / steps as f32)).collect();
+                std::fs::write(dir.join(format!("{name}-{out}.rgba")), all).unwrap();
+            }
+        }
+    }
 
     #[test]
     fn every_icon_has_all_sizes_and_frames() {

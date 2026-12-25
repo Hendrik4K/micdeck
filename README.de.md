@@ -18,7 +18,7 @@ DJI hat für das Mic Mini keine Desktop-App. MicDeck füllt die Lücke: Es liest
 
 <p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-Setup-x64.exe"><img src="docs/badges/download-windows-de.svg" height="64" alt="Download für Windows 11 – kostenlos, ohne Adminrechte"></a></p>
 
-> Diese Seite beschreibt den aktuellen Quellcode, Version 0.1.55. Der Download kann etwas älter sein: Das Versions-Schild oben zeigt, was du bekommst.
+> Diese Seite beschreibt den aktuellen Quellcode, Version 0.1.56. Der Download kann etwas älter sein: Das Versions-Schild oben zeigt, was du bekommst.
 
 <details>
 <summary><b>🚀 Schnellstart</b></summary>
@@ -133,6 +133,7 @@ sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=2ca3
 - **Eigene Gerätebilder:** Maus 5 Sekunden auf dem Gerät lassen, „PNG hochladen“ wählen (auch WebP oder JPEG, am besten freigestellt, höchstens 10 MB). MicDeck kopiert das Bild nach `~/.config/micdeck/devices/`, das Original darf danach weg. Das vorige Bild bleibt dort als `receiver-vorher.png` bzw. `transmitter-vorher.png`. Von Hand geht es auch: `receiver.png` und `transmitter.png` in den Ordner legen und MicDeck neu starten. Wo die Statuslämpchen sitzen, sagt eine optionale `leds.json` im selben Ordner, in Prozent des Bildes:
   `{"receiver": {"power": [25, 56], "unit1": [13, 24], "unit2": [22, 27]}, "transmitter": {"status": [76, 56]}}`
 - **Im Ladecase stumm:** Sender 1 ins Case schaltet stumm, rausnehmen hebt es auf. Will in der Zeit ein Programm aufnehmen (etwa der Browser), gibt MicDeck das Mikro nur dafür frei und schaltet 2 s danach wieder stumm. Eine Stummschaltung per Knopf hebt MicDeck nie auf.
+- **Symbol in der Taskleiste unter Windows:** Es schüttelt sich eine Sekunde lang, wenn das Mikrofon stumm oder wieder an ist, dabei wechselt der Ring die Farbe. Sind in Windows die „Animationseffekte“ aus, wechselt nur die Farbe.
 - **Seitentaste unter Windows:** Windows hält einen Druck für die Taste „Lauter“. Solange das Stummschalten mit der Seitentaste an ist und der Empfänger steckt, achtet MicDeck auf genau diese Taste und schluckt sie, wenn der Empfänger im selben Moment einen Druck meldet. Weder die Lautstärke noch ihre Anzeige reagiert dann. Lautstärketasten von Tastatur und Kopfhörer gehen weiter. Von allen anderen Tasten wird nur die Nummer verglichen, gespeichert wird nichts.
 - **Diktat über das Ladecase (experimentell):** Sender 1 raus holt das Claude-Fenster nach vorn und drückt Strg+D. Sender rein wartet 1 s aufs Satzende, drückt Strg+D, wartet 2 s auf den Text und schickt mit Enter ab. Tasten gehen nur ans Claude-Fenster; lässt es sich nicht nach vorn holen, passiert nichts.
 - **Sprache:** Die Flaggen auf der Seite *Einstellungen* (neben dem Gerätenamen) und auf der Seite *App* schalten zwischen Deutsch und Englisch um. Die Wahl wird gemerkt, ohne sie folgt MicDeck der Systemsprache.

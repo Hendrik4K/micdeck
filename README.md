@@ -18,7 +18,7 @@ DJI ships no desktop app for the Mic Mini. MicDeck fills the gap: it reads the r
 
 <p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-Setup-x64.exe"><img src="docs/badges/download-windows.svg" height="64" alt="Download for Windows 11 – free, no admin rights"></a></p>
 
-> This page describes the current source code, version 0.1.55. The download can be a little older: the version badge above shows what you get.
+> This page describes the current source code, version 0.1.56. The download can be a little older: the version badge above shows what you get.
 
 <details>
 <summary><b>🚀 Quick start</b></summary>
@@ -133,6 +133,7 @@ sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=2ca3
 - **Your own device pictures:** rest the pointer on a device for 5 seconds and choose "Upload PNG" (WebP or JPEG work too, ideally cut out, at most 10 MB). MicDeck copies the picture into `~/.config/micdeck/devices/`, so the original can go. The previous picture stays there as `receiver-vorher.png` or `transmitter-vorher.png`. By hand: put `receiver.png` and `transmitter.png` into that folder and restart MicDeck. An optional `leds.json` in the same folder places the status lights, in percent of each picture:
   `{"receiver": {"power": [25, 56], "unit1": [13, 24], "unit2": [22, 27]}, "transmitter": {"status": [76, 56]}}`
 - **Mute while in the case:** transmitter 1 into the case mutes, taking it out unmutes. If a program (a browser, say) starts recording meanwhile, MicDeck lifts the mute just for that and mutes again 2 s after it ends. A mute you set yourself is never lifted.
+- **Tray icon on Windows:** it shivers for a second when the microphone is muted or live again, and its ring changes colour on the way. With Windows' "Animation effects" turned off, it only changes colour.
 - **Side button on Windows:** Windows takes a press for the "volume up" key. While muting with the side button is on and the receiver is plugged in, MicDeck looks at that one key and swallows it when the receiver reports a press at the same moment, so neither the volume nor the volume display reacts. Volume keys of keyboards and headphones keep working. Of all other keys only the number is compared, nothing is stored.
 - **Charging-case dictation (experimental):** taking transmitter 1 out brings the Claude window to the front and presses Ctrl+D. Putting it back waits 1 s for the end of your sentence, presses Ctrl+D, waits 2 s for the text and sends it with Enter. Keys only ever go to the Claude window; if it can't be brought to the front, nothing happens.
 - **Language:** the flags on the *Settings* page (next to the device name) and on the *App* page switch between German and English; the choice is saved, without it MicDeck follows the system language.
