@@ -185,12 +185,16 @@ export interface AppSettings {
   dockMute: boolean;
   /** Windows: the button on the side of the transmitter mutes. */
   sideButtonMute: boolean;
+  /** Windows: a short sound when the input gets muted or unmuted. */
+  muteSound: boolean;
+  /** How loud it is, 0 to 100. */
+  muteSoundVolume: number;
   autostart: boolean;
   autostartAvailable: boolean;
   language: "de" | "en";
 }
 
-export type AppSettingName = "dockDictation" | "dockMute" | "sideButtonMute" | "autostart";
+export type AppSettingName = "dockDictation" | "dockMute" | "sideButtonMute" | "muteSound" | "autostart";
 
 /** The user's own device pictures as data URLs (~/.config/micdeck/devices/); `null` = built-in. */
 export interface DeviceImages {

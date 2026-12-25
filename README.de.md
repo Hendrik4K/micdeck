@@ -18,7 +18,7 @@ DJI hat für das Mic Mini keine Desktop-App. MicDeck füllt die Lücke: Es liest
 
 <p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-Setup-x64.exe"><img src="docs/badges/download-windows-de.svg" height="64" alt="Download für Windows 11 – kostenlos, ohne Adminrechte"></a></p>
 
-> Diese Seite beschreibt den aktuellen Quellcode, Version 0.1.53. Der Download kann etwas älter sein: Das Versions-Schild oben zeigt, was du bekommst.
+> Diese Seite beschreibt den aktuellen Quellcode, Version 0.1.54. Der Download kann etwas älter sein: Das Versions-Schild oben zeigt, was du bekommst.
 
 <details>
 <summary><b>🚀 Schnellstart</b></summary>
@@ -77,7 +77,7 @@ Ohne das Paket `clang` findet libclang beim Bauen der PipeWire-Anbindung seine e
 - **Menü im Panel, wenn du drüberfährst**<br>Unter Cinnamon geht beim Drüberfahren ein Menü auf: Status, Live-Pegel, Stummschalten und die wichtigsten Schalter. Ein Klick aufs Symbol öffnet MicDeck. Nimmt gerade ein Programm auf, pulsiert das Symbol.
 - **Geräteeinstellungen wie in der DJI-App**<br>Rauschminderung (an/aus, Einfach/Stark), Mono/Stereo, Backup-Aufnahme, Hochpassfilter, Clipping-Kontrolle, automatische Abschaltung, Empfänger mit der Kamera ein- und ausschalten, Sendertaste, Mikrofon-LED. Eine Änderung zählt erst, wenn der Empfänger sie bestätigt **und** den neuen Wert zurückmeldet.
 - **Live-Pegel**<br>In dBFS, mit Übersteuerungsanzeige und Lautstärke in Worten („Flüsterleise“ … „Sehr laut“). Gemessen wird nur im Arbeitsspeicher, solange eine Anzeige sichtbar ist.
-- **Großer Stumm-Knopf**<br>Schaltet den Schalter im Empfänger selbst um. Dann kommt bei keinem Programm mehr Ton an. Hebt ein anderes Programm die Stummschaltung auf, warnt MicDeck. Unter Windows geht es auch mit der Taste seitlich am Mikrofon: einmal kurz tippen (auf der Seite „App“ abschaltbar).
+- **Großer Stumm-Knopf**<br>Schaltet den Schalter im Empfänger selbst um. Dann kommt bei keinem Programm mehr Ton an. Hebt ein anderes Programm die Stummschaltung auf, warnt MicDeck. Unter Windows geht es auch mit der Taste seitlich am Mikrofon: einmal kurz tippen, und ein kurzer Ton sagt dir, ob du stumm oder wieder an bist (beides auf der Seite „App“ abschaltbar).
 - **Mikrofontest**<br>Einfach reden: MicDeck nimmt auf, bis du eine kurze Pause machst, und spielt es dir vor. Nichts wird gespeichert.
 - **Ladecase-Tricks**<br>Zeigt „lädt“, wenn der Sender im Case liegt. Optional: Im Case stumm schalten. Und experimentell: Sender raus startet das Diktat in der Claude-App, Sender rein schickt die Nachricht ab.
 - **Einstecken, abziehen, wieder einstecken**<br>Alles im laufenden Betrieb, ohne Neustart.

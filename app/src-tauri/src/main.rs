@@ -11,6 +11,8 @@ mod dictation;
 mod engine;
 #[cfg(windows)]
 mod level_card_win;
+#[cfg(windows)]
+mod mute_sound_win;
 #[cfg_attr(windows, path = "panel_bus_win.rs")]
 mod panel_bus;
 mod settings;
@@ -268,6 +270,21 @@ fn get_app_settings(app: AppHandle) -> AppSettingsView {
 #[tauri::command]
 fn set_app_setting(setting: AppSetting, on: bool, app: AppHandle) -> AppSettingsView {
     change_app_setting(&app, setting, on, false);
+    app_settings(&app)
+}
+
+/// How loud the mute sound is, in percent. Plays it once, to hear the choice.
+#[tauri::command]
+fn set_mute_sound_volume(volume: u8, app: AppHandle) -> AppSettingsView {
+    let volume = volume.min(100);
+    if let Ok(mut s) = app.state::<SharedSettings>().lock() {
+        s.mute_sound_volume = volume;
+        if let Err(e) = settings::save(&s) {
+            log::warn!("cannot save settings: {e}");
+        }
+    }
+    #[cfg(windows)]
+    mute_sound_win::play(true, volume);
     app_settings(&app)
 }
 
@@ -814,6 +831,15 @@ fn main() {
                         let v = &snapshot.verdict;
                         let muted = snapshot.audio.source.as_ref().and_then(|s| s.muted);
                         check_mute_watch(muted);
+                        #[cfg(windows)]
+                        if live {
+                            let input = snapshot.audio.source.as_ref().and_then(|s| Some((s.node_name.as_str(), s.muted?)));
+                            mute_sound_win::snapshot(input, || {
+                                let settings = handle.try_state::<SharedSettings>()?;
+                                let settings = settings.lock().ok()?;
+                                settings.mute_sound.then_some(settings.mute_sound_volume)
+                            });
+                        }
                         check_release(&handle, &snapshot);
                         let measuring = matches!(snapshot.meter, micdeck_core::MeterState::Running { .. });
                         let inputs: Vec<(String, String)> =
@@ -952,6 +978,7 @@ fn main() {
             restart_receiver,
             get_app_settings,
             set_app_setting,
+            set_mute_sound_volume,
             set_language,
             setup_steps,
             run_setup,

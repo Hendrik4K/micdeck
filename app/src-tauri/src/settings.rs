@@ -24,6 +24,12 @@ pub struct Settings {
     /// Windows: a short press of the transmitter's side button mutes and
     /// unmutes. On until the user switches it off.
     pub side_button_mute: bool,
+    /// Windows: a short sound when the DJI input gets muted or unmuted. On
+    /// until the user switches it off.
+    pub mute_sound: bool,
+    /// How loud that sound is, in percent.
+    #[serde(deserialize_with = "lenient_percent")]
+    pub mute_sound_volume: u8,
     /// The jack input (`node.name`) last picked with a click on „Klinke“.
     pub jack_input: Option<String>,
     /// The language picked with the flags; `None` follows the system.
@@ -33,15 +39,24 @@ pub struct Settings {
     pub language: Option<Lang>,
 }
 
+/// The mute sound as it was picked, with room to go louder.
+pub const MUTE_SOUND_VOLUME: u8 = 50;
+
 impl Default for Settings {
     fn default() -> Self {
-        Self { dock_dictation: false, dock_mute: false, side_button_mute: true, jack_input: None, language: None }
+        Self { dock_dictation: false, dock_mute: false, side_button_mute: true, mute_sound: true, mute_sound_volume: MUTE_SOUND_VOLUME, jack_input: None, language: None }
     }
 }
 
 fn lenient_language<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Lang>, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
     Ok(serde_json::from_value(value).ok())
+}
+
+/// Anything but a number from 0 to 100 counts as the default.
+fn lenient_percent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value.as_u64().filter(|v| *v <= 100).map_or(MUTE_SOUND_VOLUME, |v| v as u8))
 }
 
 /// One of MicDeck's own settings, as the window and the panel menu name it.
@@ -51,6 +66,7 @@ pub enum AppSetting {
     DockDictation,
     DockMute,
     SideButtonMute,
+    MuteSound,
     Autostart,
 }
 
@@ -61,6 +77,8 @@ pub struct AppSettingsView {
     pub dock_dictation: bool,
     pub dock_mute: bool,
     pub side_button_mute: bool,
+    pub mute_sound: bool,
+    pub mute_sound_volume: u8,
     pub autostart: bool,
     pub autostart_available: bool,
     pub language: Lang,
@@ -72,6 +90,8 @@ impl Settings {
             dock_dictation: self.dock_dictation,
             dock_mute: self.dock_mute,
             side_button_mute: self.side_button_mute,
+            mute_sound: self.mute_sound,
+            mute_sound_volume: self.mute_sound_volume,
             autostart: autostart_enabled(),
             autostart_available: AUTOSTART_AVAILABLE,
             language: self.effective_language(),
@@ -89,6 +109,7 @@ impl Settings {
             AppSetting::DockDictation => self.dock_dictation = on,
             AppSetting::DockMute => self.dock_mute = on,
             AppSetting::SideButtonMute => self.side_button_mute = on,
+            AppSetting::MuteSound => self.mute_sound = on,
             AppSetting::Autostart => {}
         }
     }
@@ -289,6 +310,16 @@ mod tests {
         assert!(s.side_button_mute);
         let s: Settings = serde_json::from_str(r#"{"sideButtonMute":false}"#).unwrap();
         assert!(!s.side_button_mute);
+        // Files from before 0.1.54 don't know the mute sound: on.
+        assert!(s.mute_sound);
+        let s: Settings = serde_json::from_str(r#"{"muteSound":false}"#).unwrap();
+        assert!(!s.mute_sound);
+        assert_eq!(s.mute_sound_volume, MUTE_SOUND_VOLUME);
+        for (written, read) in [("0", 0), ("100", 100), ("101", 50), ("-3", 50), ("\"x\"", 50)] {
+            let s: Settings = serde_json::from_str(&format!(r#"{{"muteSoundVolume":{written},"dockMute":true}}"#)).unwrap();
+            assert_eq!(s.mute_sound_volume, read);
+            assert!(s.dock_mute);
+        }
         // "notifications" is from older versions and is ignored now.
         let s: Settings = serde_json::from_str(r#"{"notifications":true,"dockMute":true,"future":1}"#).unwrap();
         assert!(s.dock_mute);

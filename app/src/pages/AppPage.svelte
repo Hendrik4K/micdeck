@@ -1,5 +1,6 @@
 <script lang="ts">
   import { IS_WINDOWS, OS_NAME, type AppSettingName, type AppSettings, type AudioView } from "../lib/types";
+  import Slider from "../lib/ui/Slider.svelte";
   import Switch from "../lib/ui/Switch.svelte";
   import LangFlags from "../lib/LangFlags.svelte";
   import { t, type Lang } from "../lib/i18n.svelte";
@@ -9,6 +10,7 @@
     audio,
     hasStatus,
     onchange,
+    onvolume,
     onlanguage,
     oninput,
   }: {
@@ -17,6 +19,8 @@
     /** The receiver reports its status (on Windows only with its driver). */
     hasStatus: boolean;
     onchange: (setting: AppSettingName, on: boolean) => void;
+    /** Windows: how loud the mute sound is, 0 to 100. */
+    onvolume: (volume: number) => void;
     onlanguage: (lang: Lang) => void;
     oninput: (nodeName: string) => Promise<void>;
   } = $props();
@@ -55,6 +59,14 @@
       ),
     },
     {
+      id: "muteSound",
+      label: t("Ton beim Stummschalten", "Sound when muting"),
+      description: t(
+        "Ein kurzer Ton sagt dir, was gerade passiert ist: abwärts heißt stumm, aufwärts heißt wieder an. Beim Verstellen der Lautstärke hörst du ihn einmal.",
+        "A short sound tells you what just happened: falling means muted, rising means live again. You hear it once whenever you change its volume.",
+      ),
+    },
+    {
       id: "dockMute",
       label: t("Im Ladecase stumm", "Mute in the charging case"),
       description: t(
@@ -76,7 +88,7 @@
           ),
     },
   ]);
-  const rows = $derived(allRows.filter((r) => (IS_WINDOWS ? !hiddenOnWindows.includes(r.id) : r.id !== "sideButtonMute")));
+  const rows = $derived(allRows.filter((r) => (IS_WINDOWS ? !hiddenOnWindows.includes(r.id) : r.id !== "sideButtonMute" && r.id !== "muteSound")));
 </script>
 
 <div class="page">
@@ -111,6 +123,9 @@
           <div class="text">
             <span class="label">{row.label}</span>
             <span class="desc">{row.description}</span>
+            {#if row.id === "muteSound" && settings.muteSound}
+              <Slider value={settings.muteSoundVolume} label={t("Lautstärke des Tons", "Volume of the sound")} onchange={onvolume} />
+            {/if}
             {#if locked}<span class="why">{t("Nur in der installierten App, nicht im Entwicklungsmodus.", "Only in the installed app, not in development mode.")}</span>{/if}
           </div>
           <Switch checked={settings[row.id]} disabled={locked} label={row.label} onchange={(on) => onchange(row.id, on)} />
