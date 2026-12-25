@@ -46,20 +46,32 @@ impl Button {
     }
 }
 
-/// Calls `on_press` for every press of the button, from a thread of its own.
+/// What the button's channel tells.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Event {
+    /// The receiver is there and its button is heard.
+    Listening,
+    Pressed(Instant),
+    /// The receiver was unplugged.
+    Gone,
+}
+
+/// Calls `on_event` from a thread of its own, above all for every press.
 /// Waits for the receiver while it is unplugged. Sleeps between presses.
-pub fn spawn(on_press: impl Fn(Instant) + Send + 'static) {
+pub fn spawn(on_event: impl Fn(Event) + Send + 'static) {
     let run = move || loop {
         if let Some(channel) = channel_path().and_then(|p| Channel::open(&p)) {
             log::info!("side button: listening");
+            on_event(Event::Listening);
             let mut button = Button::default();
             let mut buf = [0u8; 64];
             while let Some(report) = channel.read(&mut buf) {
                 if button.report(report) {
-                    on_press(Instant::now());
+                    on_event(Event::Pressed(Instant::now()));
                 }
             }
             log::info!("side button: receiver gone");
+            on_event(Event::Gone);
         }
         std::thread::sleep(RETRY);
     };

@@ -7,11 +7,13 @@
 //! exception is muting the DJI input when the user presses its mute button.
 //! It never changes other programs' streams, changes the default microphone
 //! only when the user picks one (`set_default_input`), and the volume only to
-//! undo the step Windows makes of the side button (`volume_guard`).
+//! undo the step Windows makes of the side button (`volume_guard`), should
+//! its key get past `volume_key`.
 #![cfg(windows)]
 
 mod mictest;
 pub mod volume_guard;
+pub mod volume_key;
 mod wasapi;
 
 use std::collections::HashMap;

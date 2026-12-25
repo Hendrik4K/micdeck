@@ -33,6 +33,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+use audio_win::volume_key::VolumeKey;
 use engine::{Engine, Mode, Output};
 #[cfg(target_os = "linux")]
 use ksni::blocking::{Handle, TrayMethods};
@@ -310,6 +312,10 @@ pub(crate) fn change_app_setting(app: &AppHandle, setting: AppSetting, on: bool,
             log::warn!("cannot save settings: {e}");
         }
     }
+    #[cfg(windows)]
+    if setting == AppSetting::SideButtonMute {
+        watch_volume_key(app);
+    }
     if !from_tray && let Some(tray) = app.try_state::<TrayState>().and_then(|t| t.0.clone()) {
         tray.update(|_| {});
     }
@@ -401,16 +407,25 @@ pub(crate) fn user_mute(app: &AppHandle, muted: bool) {
 /// level card always agree.
 #[cfg(windows)]
 fn listen_to_side_button(app: &AppHandle) {
+    use usb_link::side_button::Event;
     /// Presses closer together count once.
     const BOUNCE: Duration = Duration::from_millis(200);
     let app = app.clone();
-    let volume = audio_win::volume_guard::spawn();
     let last = Mutex::new(None::<Instant>);
-    usb_link::side_button::spawn(move |at| {
+    app.manage(SideButton { volume: VolumeKey::new(audio_win::volume_guard::spawn()), heard: AtomicBool::new(false) });
+    usb_link::side_button::spawn(move |event| {
+        let button = app.state::<SideButton>();
+        let at = match event {
+            Event::Pressed(at) => at,
+            Event::Listening | Event::Gone => {
+                button.heard.store(event == Event::Listening, Ordering::SeqCst);
+                return watch_volume_key(&app);
+            }
+        };
         if !app.state::<SharedSettings>().lock().is_ok_and(|s| s.side_button_mute) {
             return;
         }
-        volume.pressed(at);
+        button.volume.pressed(at);
         let mut last = last.lock().unwrap_or_else(|p| p.into_inner());
         if last.replace(at).is_some_and(|l| at.duration_since(l) < BOUNCE) {
             return;
@@ -420,6 +435,22 @@ fn listen_to_side_button(app: &AppHandle) {
             user_mute(&app, !muted);
         }
     });
+}
+
+/// The side button and the volume key Windows makes of it.
+#[cfg(windows)]
+struct SideButton {
+    volume: VolumeKey,
+    /// The receiver is plugged in and its button is heard.
+    heard: AtomicBool,
+}
+
+/// The volume key is looked at only while the side button mutes.
+#[cfg(windows)]
+fn watch_volume_key(app: &AppHandle) {
+    let Some(button) = app.try_state::<SideButton>() else { return };
+    let wanted = app.state::<SharedSettings>().lock().is_ok_and(|s| s.side_button_mute);
+    button.volume.watch(wanted && button.heard.load(Ordering::SeqCst));
 }
 
 /// The current mute was made by the user, not by the charging case.

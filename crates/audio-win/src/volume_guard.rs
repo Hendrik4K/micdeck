@@ -90,6 +90,11 @@ impl Pairing {
         self.pair()
     }
 
+    /// The key of the latest press never reached Windows: nothing to undo.
+    fn swallowed(&mut self) {
+        self.presses.pop();
+    }
+
     fn changed(&mut self, at: Instant, volume: f32, muted: bool, own: bool) -> Option<Undo> {
         self.forget_old(at);
         let rise = volume - self.volume;
@@ -108,6 +113,7 @@ impl Pairing {
 
 enum Msg {
     Press(Instant),
+    Swallowed,
     Volume { at: Instant, volume: f32, muted: bool, own: bool },
     OutputChanged,
 }
@@ -211,6 +217,11 @@ impl VolumeGuard {
     pub fn pressed(&self, at: Instant) {
         let _ = self.0.send(Msg::Press(at));
     }
+
+    /// The key of the press just announced was kept from Windows.
+    pub(crate) fn swallowed(&self) {
+        let _ = self.0.send(Msg::Swallowed);
+    }
 }
 
 /// Starts watching the default output. Sleeps until something changes.
@@ -242,6 +253,10 @@ pub fn spawn() -> VolumeGuard {
                     None
                 }
                 (Msg::Press(at), Some(o)) => o.pairing.press(at),
+                (Msg::Swallowed, Some(o)) => {
+                    o.pairing.swallowed();
+                    None
+                }
                 (Msg::Volume { at, volume, muted, own }, Some(o)) => o.pairing.changed(at, volume, muted, own),
                 (_, None) => None,
             };
@@ -303,6 +318,16 @@ mod tests {
         assert!(lowers(p.changed(t + ms(160), 0.42, false, false), 0.02));
         assert_eq!(p.changed(t + ms(165), 0.40, false, true), None);
         assert!(lowers(p.changed(t + ms(170), 0.42, false, false), 0.02));
+    }
+
+    #[test]
+    fn a_swallowed_key_leaves_nothing_to_undo() {
+        let t = Instant::now();
+        let mut p = Pairing::new(0.40, false);
+        p.press(t);
+        p.swallowed();
+        // The user's own volume key right after the press stays.
+        assert_eq!(p.changed(t + ms(50), 0.42, false, false), None);
     }
 
     #[test]
