@@ -1,36 +1,37 @@
 //! The shiver of the tray icon when the microphone gets muted or live again:
-//! it starts slowly, shakes faster and settles gently, while the ring changes
-//! its colour. Calculated from the two still icons.
+//! it starts at once and fast, like the sound that comes with it, and swings
+//! out ever more slowly. Meanwhile the new colour runs once around the ring. Calculated from
+//! the two still icons.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 use std::time::Duration;
 
 /// How long it shakes, and how long each picture shows.
-pub const LENGTH: Duration = Duration::from_millis(950);
-pub const STEP: Duration = Duration::from_millis(25);
+pub const LENGTH: Duration = Duration::from_millis(900);
+pub const STEP: Duration = Duration::from_millis(20);
 
 /// Left and right this many times.
-const SWINGS: f32 = 5.0;
+const SWINGS: f32 = 4.5;
 /// At its strongest: sideways (share of the icon), tilt (radians), and
 /// smaller by this share, so that nothing is cut off at the edges.
 const SHIFT: f32 = 0.085;
 const TILT: f32 = 0.16;
 const SHRINK: f32 = 0.13;
-/// The colour changes between these moments.
-const COLOR: (f32, f32) = (0.2, 0.7);
-
-/// 0 to 1, slow at both ends.
-fn ease(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
-}
+/// Full strength is reached after this part of the time.
+const START: f32 = 0.05;
+/// The new colour is all the way around after this part of the time, which is
+/// about when the second note of the sound fades.
+const AROUND: f32 = 0.5;
+/// How soft the edge of the new colour is, in radians.
+const EDGE: f32 = 0.5;
 
 /// How strongly it shakes (0 to 1) and where in the swing it is (-1 left, 1
-/// right) at `t` from 0 to 1. Slow swings at both ends, fast ones between.
+/// right) at `t` from 0 to 1. Strong and fast first, then weaker and slower.
 fn swing(t: f32) -> (f32, f32) {
     let t = t.clamp(0.0, 1.0);
-    let strength = (PI * t).sin().max(0.0).powf(0.8);
-    (strength, strength * (TAU * SWINGS * ease(t)).sin())
+    let strength = (t / START).min(1.0) * (1.0 - t).powf(1.2);
+    let done = 1.0 - (1.0 - t).powi(2);
+    (strength, strength * (TAU * SWINGS * done).sin())
 }
 
 type Hsv = [f32; 3];
@@ -65,21 +66,42 @@ fn blend(a: [f32; 3], b: [f32; 3], x: f32) -> [f32; 3] {
     to_rgb([(a[0] + turn * x).rem_euclid(1.0), a[1] + (b[1] - a[1]) * x, a[2] + (b[2] - a[2]) * x])
 }
 
+/// Middle of what differs between two icons, in pixels: the ring.
+fn middle(from: &[[u8; 4]], to: &[[u8; 4]], n: usize) -> (f32, f32) {
+    let (mut x, mut y, mut all) = (0.0, 0.0, 0.0);
+    for (i, (f, t)) in from.iter().zip(to).enumerate() {
+        let weight: f32 = f.iter().zip(t).map(|(a, b)| f32::from(a.abs_diff(*b))).sum();
+        x += weight * ((i % n) as f32 + 0.5);
+        y += weight * ((i / n) as f32 + 0.5);
+        all += weight;
+    }
+    if all > 0.0 { (x / all, y / all) } else { (n as f32 / 2.0, n as f32 / 2.0) }
+}
+
+/// How much of the new colour (0 to 1) a point has at `t`, seen from the
+/// middle of the ring. It starts at the top and runs clockwise.
+fn painted(dx: f32, dy: f32, t: f32) -> f32 {
+    let angle = dx.atan2(-dy).rem_euclid(TAU);
+    let front = (t / AROUND).clamp(0.0, 1.0) * (TAU + EDGE);
+    ((front - angle) / EDGE).clamp(0.0, 1.0)
+}
+
 /// The picture at `t` (0 to 1) as RGBA, `out` pixels wide. `from` and `to`
 /// are icons of `size` pixels.
 pub fn frame(from: &[u8], to: &[u8], size: u32, out: u32, t: f32) -> Vec<u8> {
     let n = size as usize;
-    let mix = ease((t - COLOR.0) / (COLOR.1 - COLOR.0));
+    let (from, to) = (from.as_chunks::<4>().0, to.as_chunks::<4>().0);
+    let (mx, my) = middle(from, to, n);
     // Colours multiplied by their alpha, so clear pixels do not bleed in.
     let pixels: Vec<[f32; 4]> = from
-        .as_chunks::<4>()
-        .0
         .iter()
-        .zip(to.as_chunks::<4>().0)
-        .map(|(f, t)| {
+        .zip(to)
+        .enumerate()
+        .map(|(i, (f, new))| {
+            let mix = painted((i % n) as f32 + 0.5 - mx, (i / n) as f32 + 0.5 - my, t);
             let rgb = |p: &[u8; 4]| [p[0], p[1], p[2]].map(|c| f32::from(c) / 255.0);
-            let color = if f == t { rgb(f) } else { blend(rgb(f), rgb(t), mix) };
-            let alpha = (f32::from(f[3]) + (f32::from(t[3]) - f32::from(f[3])) * mix) / 255.0;
+            let color = if f == new { rgb(f) } else { blend(rgb(f), rgb(new), mix) };
+            let alpha = (f32::from(f[3]) + (f32::from(new[3]) - f32::from(f[3])) * mix) / 255.0;
             [color[0] * alpha, color[1] * alpha, color[2] * alpha, alpha]
         })
         .collect();
@@ -126,11 +148,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_starts_and_ends_at_rest_and_is_fastest_in_between() {
+    fn it_starts_fast_and_swings_out() {
         for t in [0.0, 1.0] {
             assert!(swing(t).1.abs() < 0.001, "{t}");
         }
-        // Moments at which it passes the middle: far apart at both ends.
+        // Moments at which it passes the middle: further and further apart.
         let mut crossings = vec![];
         for i in 1..1000 {
             let (a, b) = (swing((i - 1) as f32 / 1000.0).1, swing(i as f32 / 1000.0).1);
@@ -139,10 +161,12 @@ mod tests {
             }
         }
         assert!(crossings.len() as f32 >= SWINGS * 2.0 - 2.0);
-        let first = crossings[0];
-        let last = 1000 - crossings[crossings.len() - 1];
-        let middle = crossings[crossings.len() / 2] - crossings[crossings.len() / 2 - 1];
-        assert!(first > 2 * middle && last > 2 * middle, "{first} {middle} {last}");
+        let gaps: Vec<i32> = crossings.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(gaps.windows(2).all(|g| g[1] >= g[0]), "{gaps:?}");
+        // It has moved visibly within the first tenth of a second.
+        let early = (0..=10).map(|i| swing(i as f32 / 100.0).1.abs()).fold(0.0, f32::max);
+        let late = (90..=100).map(|i| swing(i as f32 / 100.0).1.abs()).fold(0.0, f32::max);
+        assert!(early > 0.7 && late < 0.1, "{early} {late}");
     }
 
     #[test]
@@ -153,6 +177,17 @@ mod tests {
         assert!(close(blend(green, red, 1.0), red));
         let [r, g, b] = blend(green, red, 0.5);
         assert!(r > 0.7 && g > 0.7 && b < 0.5, "{r} {g} {b}");
+    }
+
+    #[test]
+    fn the_new_colour_runs_clockwise_from_the_top() {
+        let (right, below, left) = ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0));
+        let at = |(x, y), part: f32| painted(x, y, part * AROUND);
+        assert_eq!([right, below, left].map(|p| at(p, 0.0)), [0.0; 3]);
+        assert_eq!([right, below, left].map(|p| at(p, 0.4)), [1.0, 0.0, 0.0]);
+        assert_eq!([right, below, left].map(|p| at(p, 0.65)), [1.0, 1.0, 0.0]);
+        assert_eq!([right, below, left].map(|p| at(p, 1.0)), [1.0; 3]);
+        assert_eq!(painted(-0.01, -1.0, AROUND), 1.0, "just before the top again");
     }
 
     #[test]
