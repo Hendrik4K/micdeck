@@ -7,9 +7,13 @@
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use micdeck_core::lang::{self, Lang};
 use serde::{Deserialize, Serialize};
+
+/// Kopfhörerpegel turns programs down itself, so MicDeck doesn't.
+pub static DUCK_YIELDS: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -30,6 +34,12 @@ pub struct Settings {
     /// How loud that sound is, in percent.
     #[serde(deserialize_with = "lenient_percent")]
     pub mute_sound_volume: u8,
+    /// Windows: turn other programs down while somebody speaks in a call or
+    /// voice app. Off unless the user switches it on.
+    pub duck_others: bool,
+    /// How far down, in percent of what `audio_win::ducker` can do.
+    #[serde(deserialize_with = "lenient_duck_amount")]
+    pub duck_amount: u8,
     /// The jack input (`node.name`) last picked with a click on „Klinke“.
     pub jack_input: Option<String>,
     /// The language picked with the flags; `None` follows the system.
@@ -41,10 +51,22 @@ pub struct Settings {
 
 /// The mute sound as it was picked, with room to go louder.
 pub const MUTE_SOUND_VOLUME: u8 = 50;
+/// 24 dB: clearly in the background, but still there.
+pub const DUCK_AMOUNT: u8 = 60;
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { dock_dictation: false, dock_mute: false, side_button_mute: true, mute_sound: true, mute_sound_volume: MUTE_SOUND_VOLUME, jack_input: None, language: None }
+        Self {
+            dock_dictation: false,
+            dock_mute: false,
+            side_button_mute: true,
+            mute_sound: true,
+            mute_sound_volume: MUTE_SOUND_VOLUME,
+            duck_others: false,
+            duck_amount: DUCK_AMOUNT,
+            jack_input: None,
+            language: None,
+        }
     }
 }
 
@@ -55,8 +77,16 @@ fn lenient_language<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Lan
 
 /// Anything but a number from 0 to 100 counts as the default.
 fn lenient_percent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    percent_or(d, MUTE_SOUND_VOLUME)
+}
+
+fn lenient_duck_amount<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    percent_or(d, DUCK_AMOUNT)
+}
+
+fn percent_or<'de, D: serde::Deserializer<'de>>(d: D, default: u8) -> Result<u8, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
-    Ok(value.as_u64().filter(|v| *v <= 100).map_or(MUTE_SOUND_VOLUME, |v| v as u8))
+    Ok(value.as_u64().filter(|v| *v <= 100).map_or(default, |v| v as u8))
 }
 
 /// One of MicDeck's own settings, as the window and the panel menu name it.
@@ -67,6 +97,7 @@ pub enum AppSetting {
     DockMute,
     SideButtonMute,
     MuteSound,
+    DuckOthers,
     Autostart,
 }
 
@@ -79,6 +110,10 @@ pub struct AppSettingsView {
     pub side_button_mute: bool,
     pub mute_sound: bool,
     pub mute_sound_volume: u8,
+    pub duck_others: bool,
+    pub duck_amount: u8,
+    /// Kopfhörerpegel is running and does it instead.
+    pub duck_yields: bool,
     pub autostart: bool,
     pub autostart_available: bool,
     pub language: Lang,
@@ -92,10 +127,19 @@ impl Settings {
             side_button_mute: self.side_button_mute,
             mute_sound: self.mute_sound,
             mute_sound_volume: self.mute_sound_volume,
+            duck_others: self.duck_others,
+            duck_amount: self.duck_amount,
+            duck_yields: DUCK_YIELDS.load(Ordering::SeqCst),
             autostart: autostart_enabled(),
             autostart_available: AUTOSTART_AVAILABLE,
             language: self.effective_language(),
         }
+    }
+
+    /// How far to turn others down right now, 0 = not at all.
+    #[cfg(windows)]
+    pub fn duck_percent(&self) -> u8 {
+        if self.duck_others { self.duck_amount } else { 0 }
     }
 
     /// The language MicDeck speaks: the user's pick, else the system's.
@@ -110,6 +154,7 @@ impl Settings {
             AppSetting::DockMute => self.dock_mute = on,
             AppSetting::SideButtonMute => self.side_button_mute = on,
             AppSetting::MuteSound => self.mute_sound = on,
+            AppSetting::DuckOthers => self.duck_others = on,
             AppSetting::Autostart => {}
         }
     }
@@ -127,6 +172,12 @@ pub(crate) fn config_home() -> Option<PathBuf> {
         Some(dir) if dir.is_absolute() => Some(dir),
         _ => std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")),
     }
+}
+
+/// Volumes to give back after a crash (see `audio_win::ducker`).
+#[cfg(windows)]
+pub fn duck_file() -> Option<PathBuf> {
+    config_home().map(|c| c.join("micdeck").join("ducked.txt"))
 }
 
 fn settings_path() -> Option<PathBuf> {
@@ -320,6 +371,13 @@ mod tests {
             assert_eq!(s.mute_sound_volume, read);
             assert!(s.dock_mute);
         }
+        // Files from before 0.1.58 don't turn others down: off.
+        assert!(!s.duck_others);
+        assert_eq!(s.duck_amount, DUCK_AMOUNT);
+        let s: Settings = serde_json::from_str(r#"{"duckOthers":true,"duckAmount":25}"#).unwrap();
+        assert_eq!((s.duck_others, s.duck_amount), (true, 25));
+        let s: Settings = serde_json::from_str(r#"{"duckAmount":101,"dockMute":true}"#).unwrap();
+        assert_eq!((s.dock_mute, s.duck_amount), (true, DUCK_AMOUNT));
         // "notifications" is from older versions and is ignored now.
         let s: Settings = serde_json::from_str(r#"{"notifications":true,"dockMute":true,"future":1}"#).unwrap();
         assert!(s.dock_mute);

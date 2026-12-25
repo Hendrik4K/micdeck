@@ -292,6 +292,45 @@ fn set_mute_sound_volume(volume: u8, app: AppHandle) -> AppSettingsView {
     app_settings(&app)
 }
 
+/// How far other programs are turned down while somebody speaks, in percent.
+#[tauri::command]
+fn set_duck_amount(amount: u8, app: AppHandle) -> AppSettingsView {
+    if let Ok(mut s) = app.state::<SharedSettings>().lock() {
+        s.duck_amount = amount.min(100);
+        if let Err(e) = settings::save(&s) {
+            log::warn!("cannot save settings: {e}");
+        }
+    }
+    #[cfg(windows)]
+    update_ducker(&app);
+    app_settings(&app)
+}
+
+/// Turns other programs down while somebody speaks (`audio_win::ducker`).
+#[cfg(windows)]
+struct DuckerState(Mutex<audio_win::ducker::Ducker>);
+
+#[cfg(windows)]
+fn start_ducker(app: &AppHandle) {
+    let Some(file) = settings::duck_file() else { return };
+    let percent = app.state::<SharedSettings>().lock().map_or(0, |s| s.duck_percent());
+    let handle = app.clone();
+    let ducker = audio_win::ducker::Ducker::spawn(percent, file, move |yields| {
+        log::info!("turning others down: {}", if yields { "Kopfhörerpegel does it" } else { "MicDeck does it" });
+        settings::DUCK_YIELDS.store(yields, Ordering::SeqCst);
+        let _ = handle.emit("micdeck:app-settings", app_settings(&handle));
+    });
+    app.manage(DuckerState(Mutex::new(ducker)));
+}
+
+#[cfg(windows)]
+fn update_ducker(app: &AppHandle) {
+    let percent = app.state::<SharedSettings>().lock().map_or(0, |s| s.duck_percent());
+    if let Some(d) = app.try_state::<DuckerState>() {
+        d.0.lock().unwrap_or_else(|p| p.into_inner()).set(percent);
+    }
+}
+
 fn app_settings(app: &AppHandle) -> AppSettingsView {
     app.state::<SharedSettings>().lock().map(|s| s.view()).unwrap_or_else(|_| settings::Settings::default().view())
 }
@@ -315,8 +354,10 @@ pub(crate) fn change_app_setting(app: &AppHandle, setting: AppSetting, on: bool,
         }
     }
     #[cfg(windows)]
-    if setting == AppSetting::SideButtonMute {
-        watch_volume_key(app);
+    match setting {
+        AppSetting::SideButtonMute => watch_volume_key(app),
+        AppSetting::DuckOthers => update_ducker(app),
+        _ => {}
     }
     if !from_tray && let Some(tray) = app.try_state::<TrayState>().and_then(|t| t.0.clone()) {
         tray.update(|_| {});
@@ -966,7 +1007,10 @@ fn main() {
             // live MicDeck.
             if live {
                 #[cfg(windows)]
-                listen_to_side_button(app.handle());
+                {
+                    listen_to_side_button(app.handle());
+                    start_ducker(app.handle());
+                }
                 std::thread::spawn(setup::refresh);
                 let applet_app = app.handle().clone();
                 panel_bus::start(app.handle().clone(), move |present| {
@@ -1012,6 +1056,7 @@ fn main() {
             get_app_settings,
             set_app_setting,
             set_mute_sound_volume,
+            set_duck_amount,
             set_language,
             setup_steps,
             run_setup,
@@ -1022,6 +1067,16 @@ fn main() {
             set_device_image,
             reset_device_image
         ])
-        .run(tauri::generate_context!())
-        .expect("MicDeck could not start");
+        .build(tauri::generate_context!())
+        .expect("MicDeck could not start")
+        .run(|_app, _event| {
+            // Quitting ends the process without dropping anything: volumes
+            // that are turned down right now have to go back first.
+            #[cfg(windows)]
+            if let tauri::RunEvent::Exit = _event
+                && let Some(d) = _app.try_state::<DuckerState>()
+            {
+                d.0.lock().unwrap_or_else(|p| p.into_inner()).stop();
+            }
+        });
 }

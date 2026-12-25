@@ -98,7 +98,7 @@ let restartUntil = 0;
 let setupOpen: SetupStep[] =
   typeof location !== "undefined" && new URLSearchParams(location.search).has("setup") ? ["usbRule", "panelApplet", "startMenu"] : [];
 let appSettings: AppSettings = {
-  dockDictation: true, dockMute: false, sideButtonMute: true, muteSound: true, muteSoundVolume: 50, autostart: false, autostartAvailable: true, language: i18n.lang,
+  dockDictation: true, dockMute: false, sideButtonMute: true, muteSound: true, muteSoundVolume: 50, duckOthers: true, duckAmount: 60, duckYields: false, autostart: false, autostartAvailable: true, language: i18n.lang,
 };
 
 function settingViews(kind: string): SettingView[] {
@@ -384,6 +384,10 @@ export function previewBackend(): Backend {
     },
     setMuteSoundVolume: async (volume) => {
       appSettings = { ...appSettings, muteSoundVolume: volume };
+      return appSettings;
+    },
+    setDuckAmount: async (amount) => {
+      appSettings = { ...appSettings, duckAmount: amount };
       return appSettings;
     },
     // `?setup` shows the first-run card with every step open.

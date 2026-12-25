@@ -36,7 +36,7 @@ fn err(what: &str) -> impl Fn(windows::core::Error) -> String + '_ {
 }
 
 /// Reads a `PWSTR` the system allocated, then frees it.
-fn take_pwstr(p: PWSTR) -> String {
+pub(crate) fn take_pwstr(p: PWSTR) -> String {
     let s = unsafe { p.to_string() }.unwrap_or_default();
     unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
     s
@@ -238,7 +238,7 @@ fn capture_apps(device: &IMMDevice) -> Vec<String> {
 }
 
 /// File name (without `.exe`) of process `pid`.
-fn process_name(pid: u32) -> Option<String> {
+pub(crate) fn process_name(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 512];

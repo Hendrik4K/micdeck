@@ -189,12 +189,18 @@ export interface AppSettings {
   muteSound: boolean;
   /** How loud it is, 0 to 100. */
   muteSoundVolume: number;
+  /** Windows: turn other programs down while somebody speaks in a call or voice app. */
+  duckOthers: boolean;
+  /** How far down, 0 to 100. */
+  duckAmount: number;
+  /** Kopfhörerpegel is running and does it instead. */
+  duckYields: boolean;
   autostart: boolean;
   autostartAvailable: boolean;
   language: "de" | "en";
 }
 
-export type AppSettingName = "dockDictation" | "dockMute" | "sideButtonMute" | "muteSound" | "autostart";
+export type AppSettingName = "dockDictation" | "dockMute" | "sideButtonMute" | "muteSound" | "duckOthers" | "autostart";
 
 /** The user's own device pictures as data URLs (~/.config/micdeck/devices/); `null` = built-in. */
 export interface DeviceImages {

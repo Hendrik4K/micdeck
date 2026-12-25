@@ -37,6 +37,8 @@ export interface Backend {
   /** Switch the language of the whole app (window, panel menu, applet). */
   /** Saves how loud the mute sound is (0 to 100) and plays it once. */
   setMuteSoundVolume(volume: number): Promise<AppSettings>;
+  /** Saves how far other programs are turned down (0 to 100). */
+  setDuckAmount(amount: number): Promise<AppSettings>;
   setLanguage(language: "de" | "en"): Promise<AppSettings>;
   /** First-run steps that are still open. */
   setupSteps(): Promise<SetupStep[]>;
@@ -99,6 +101,7 @@ async function tauriBackend(): Promise<Backend> {
     appSettings: () => invoke<AppSettings>("get_app_settings"),
     setAppSetting: (setting, on) => invoke<AppSettings>("set_app_setting", { setting, on }),
     setMuteSoundVolume: (volume) => invoke<AppSettings>("set_mute_sound_volume", { volume }),
+    setDuckAmount: (amount) => invoke<AppSettings>("set_duck_amount", { amount }),
     setLanguage: (language) => invoke<AppSettings>("set_language", { language }),
     setupSteps: () => invoke<SetupStep[]>("setup_steps"),
     runSetup: (step) => invoke<SetupStep[]>("run_setup", { step }),

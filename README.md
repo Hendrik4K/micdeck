@@ -18,7 +18,7 @@ DJI ships no desktop app for the Mic Mini. MicDeck fills the gap: it reads the r
 
 <p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-Setup-x64.exe"><img src="docs/badges/download-windows.svg" height="64" alt="Download for Windows 11 – free, no admin rights"></a></p>
 
-> This page describes the current source code, version 0.1.57. The download can be a little older: the version badge above shows what you get.
+> This page describes the current source code, version 0.1.58. The download can be a little older: the version badge above shows what you get.
 
 <details>
 <summary><b>🚀 Quick start</b></summary>
@@ -78,6 +78,7 @@ Without the `clang` package, libclang doesn't find its own headers (`stdbool.h`)
 - **Device settings like DJI's app**<br>Noise cancelling (on/off, basic/strong), mono/stereo, backup recording, low cut, clipping control, auto power-off, power with the camera, transmitter button, transmitter LED. A change only counts once the receiver acknowledges it **and** reports the new value.
 - **Live level**<br>In dBFS, with a clipping indicator and loudness in words. Measured in memory only, while a meter is visible.
 - **Big mute button**<br>Flips the mute switch inside the receiver itself, so no program gets sound. If another program lifts the mute, MicDeck warns you. On Windows the button on the side of the microphone does it too: one short press, and a short sound tells you whether you are muted or live again (both can be switched off on the *App* page).
+- **Others get quieter while somebody speaks (Windows)**<br>When somebody speaks in Discord, Teams or Zoom, or Claude answers, music, videos and games get quieter and return to their old volume afterwards. You set how far on the *App* page; it is off by default. While [Kopfhörerpegel](https://github.com/Hendrik4K/Kopfhoererpegel) is running, which can do the same, it goes first and MicDeck touches no volume.
 - **Microphone test**<br>Just talk: MicDeck records until you pause briefly and plays it back to you. Nothing is stored.
 - **Charging-case tricks**<br>Shows "charging" while the transmitter sits in its case. Optional: mute while in the case. And experimental: taking the transmitter out starts dictation in the Claude app, putting it back sends the message.
 - **Plug, unplug, replug**<br>All while running, no restart.

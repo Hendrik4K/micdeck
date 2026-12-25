@@ -296,6 +296,14 @@
     }
   }
 
+  async function setDuckAmount(amount: number) {
+    try {
+      if (backend) appSettings = await backend.setDuckAmount(amount);
+    } catch (e) {
+      console.error("MicDeck:", e);
+    }
+  }
+
   async function setLanguage(language: Lang) {
     const before = i18n.lang;
     i18n.lang = language;
@@ -453,7 +461,7 @@
       {:else if page === "diagnose"}
         <Diagnose {snapshot} />
       {:else}
-        <AppPage settings={appSettings} audio={snapshot.audio} hasStatus={snapshot.receiver?.link.kind === "open"} onchange={setAppSetting} onvolume={setMuteSoundVolume} onlanguage={setLanguage} oninput={setInput} />
+        <AppPage settings={appSettings} audio={snapshot.audio} hasStatus={snapshot.receiver?.link.kind === "open"} onchange={setAppSetting} onvolume={setMuteSoundVolume} onduck={setDuckAmount} onlanguage={setLanguage} oninput={setInput} />
       {/if}
     {:else}
       <p class="muted">{t("Starte …", "Starting …")}</p>

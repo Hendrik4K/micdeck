@@ -5,12 +5,15 @@
 //! Same interface as `audio-pw` on Linux. Runs one background thread that
 //! polls the endpoint list once a second. MicDeck observes here; the one
 //! exception is muting the DJI input when the user presses its mute button.
-//! It never changes other programs' streams, changes the default microphone
+//! It turns other programs down while somebody speaks only if the user has
+//! switched that on (`ducker`), changes the default microphone
 //! only when the user picks one (`set_default_input`), and the volume only to
 //! undo the step Windows makes of the side button (`volume_guard`), should
 //! its key get past `volume_key`.
 #![cfg(windows)]
 
+mod duck;
+pub mod ducker;
 mod mictest;
 pub mod volume_guard;
 pub mod volume_key;

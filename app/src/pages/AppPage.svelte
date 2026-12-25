@@ -11,6 +11,7 @@
     hasStatus,
     onchange,
     onvolume,
+    onduck,
     onlanguage,
     oninput,
   }: {
@@ -21,6 +22,8 @@
     onchange: (setting: AppSettingName, on: boolean) => void;
     /** Windows: how loud the mute sound is, 0 to 100. */
     onvolume: (volume: number) => void;
+    /** Windows: how far other programs are turned down, 0 to 100. */
+    onduck: (amount: number) => void;
     onlanguage: (lang: Lang) => void;
     oninput: (nodeName: string) => Promise<void>;
   } = $props();
@@ -67,6 +70,14 @@
       ),
     },
     {
+      id: "duckOthers",
+      label: t("Andere Programme leiser, wenn jemand spricht", "Turn others down while somebody speaks"),
+      description: t(
+        "Spricht jemand in Discord, Teams, Zoom oder antwortet Claude, werden Musik, Videos und Spiele leiser. Danach geht alles auf die alte Lautstärke zurück. Läuft Kopfhörerpegel, übernimmt es das, und MicDeck lässt die Lautstärken in Ruhe.",
+        "When somebody speaks in Discord, Teams or Zoom, or Claude answers, music, videos and games get quieter. Afterwards everything returns to its old volume. While Kopfhörerpegel is running, it takes care of this and MicDeck leaves the volumes alone.",
+      ),
+    },
+    {
       id: "dockMute",
       label: t("Im Ladecase stumm", "Mute in the charging case"),
       description: t(
@@ -88,7 +99,7 @@
           ),
     },
   ]);
-  const rows = $derived(allRows.filter((r) => (IS_WINDOWS ? !hiddenOnWindows.includes(r.id) : r.id !== "sideButtonMute" && r.id !== "muteSound")));
+  const rows = $derived(allRows.filter((r) => (IS_WINDOWS ? !hiddenOnWindows.includes(r.id) : r.id !== "sideButtonMute" && r.id !== "muteSound" && r.id !== "duckOthers")));
 </script>
 
 <div class="page">
@@ -125,6 +136,10 @@
             <span class="desc">{row.description}</span>
             {#if row.id === "muteSound" && settings.muteSound}
               <Slider value={settings.muteSoundVolume} label={t("Lautstärke des Tons", "Volume of the sound")} onchange={onvolume} />
+            {/if}
+            {#if row.id === "duckOthers" && settings.duckOthers}
+              <Slider value={settings.duckAmount} label={t("Wie weit andere Programme leiser werden", "How far other programs are turned down")} onchange={onduck} />
+              {#if settings.duckYields}<span class="why">{t("Gerade übernimmt das Kopfhörerpegel, mit seiner eigenen Einstellung.", "Kopfhörerpegel is doing this right now, with its own setting.")}</span>{/if}
             {/if}
             {#if locked}<span class="why">{t("Nur in der installierten App, nicht im Entwicklungsmodus.", "Only in the installed app, not in development mode.")}</span>{/if}
           </div>
