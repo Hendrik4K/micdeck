@@ -598,7 +598,8 @@ fn fit_height(window: tauri::WebviewWindow, height: f64) {
         let screen = f64::from(monitor.size().height) / monitor.scale_factor();
         wanted = wanted.min(screen - 90.0);
     }
-    if (wanted - current).abs() >= 2.0 {
+    // One pixel counts: a window that ends too early shows a scroll bar.
+    if (wanted - current).abs() >= 1.0 {
         let _ = window.set_size(tauri::LogicalSize::new(width, wanted.round()));
     }
 }

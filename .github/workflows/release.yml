@@ -1,5 +1,5 @@
 # Builds MicDeck for Linux and Windows and attaches AppImage, RPM, DEB and
-# the Windows installer to a GitHub release. Runs when a version tag (v0.1.41, …) is pushed, or by hand.
+# the Windows installer to a GitHub release. Runs when a version tag (v26.12.28, a second one that day v26.12.28.2) is pushed, or by hand.
 # Pushes to main run the same build without a release: that keeps the
 # caches warm for tag runs (caches from main are visible to tags) and shows
 # a broken build before it is tagged.
@@ -38,8 +38,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          conf=$(jq -r .version app/src-tauri/tauri.conf.json)
-          cargo=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          # "26.12.28+2" in the files is 26.12.28.2 in the tag.
+          conf=$(jq -r .version app/src-tauri/tauri.conf.json | tr + .)
+          cargo=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"].replace("+", "."))')
           echo "tag $tag, tauri.conf.json $conf, Cargo.toml $cargo"
           if [ "$tag" != "$conf" ] || [ "$tag" != "$cargo" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match tauri.conf.json ($conf) and Cargo.toml ($cargo)"

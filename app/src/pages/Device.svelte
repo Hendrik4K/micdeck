@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { DeviceImages, Snapshot } from "../lib/types";
   import SettingRow from "../lib/SettingRow.svelte";
-  import { slide } from "svelte/transition";
+  import { onMount, type Snippet } from "svelte";
   import { anyPending, byId, errorFor } from "../lib/settings";
   import receiverImg from "../assets/devices/small-receiver.webp";
   import transmitterImg from "../assets/devices/small-transmitter.webp";
@@ -51,7 +51,29 @@
   const rx = $derived(settings.filter((s) => s.group === "receiver" && !s.unsupported));
   const tx = $derived(settings.filter((s) => s.group === "transmitter" && !s.unsupported));
   const plugFree = $derived(byId(settings, "plug-free"));
-  let open = $state<{ readonly: boolean; info: boolean }>({ readonly: false, info: false });
+  /** The right column shares one height: exactly one section is open, the
+   *  others are just their title. So the window never changes size here. */
+  type Section = "tx" | "readonly" | "info";
+  let open = $state<Section>("tx");
+  /** A click on an open section goes back to the microphone settings. */
+  const toggle = (section: Section) => (open = open === section ? "tx" : section);
+  let stack = $state<HTMLElement | null>(null);
+  /** As high as the highest section, so what opens and what closes add up. */
+  let room = $state(0);
+  /** No animation for the very first height. */
+  let settled = $state(false);
+  onMount(() => {
+    const inners = [...(stack?.querySelectorAll<HTMLElement>(".inner") ?? [])];
+    const measure = () => (room = Math.max(...inners.map((el) => el.offsetHeight)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    inners.forEach((el) => observer.observe(el));
+    const frame = requestAnimationFrame(() => (settled = true));
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  });
   const busy = $derived(anyPending(settings));
   /** One reason that locks every setting MicDeck could otherwise send. */
   const banner = $derived.by(() => {
@@ -142,10 +164,21 @@
       </div>
     </section>
 
-    <div class="stack">
-      <section class="card" class:locked={usbOnly}>
-        {#if usbOnly}<UsbLock />{/if}
-        <h3 class="label-caps">{t("TX-Einstellungen", "TX settings")}</h3>
+    <div class="stack" class:settled bind:this={stack}>
+      {#snippet section(id: Section, title: string, content: Snippet)}
+        <section class="card fold">
+          <button class="fold-head" aria-expanded={open === id} onclick={() => toggle(id)}>
+            <span class="label-caps">{title}</span>
+            <svg class="chevron" class:up={open === id} viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2 8 9.8l3.5-3.6" /></svg>
+          </button>
+          <div class="body" class:open={open === id} inert={open !== id} style:height="{open === id ? room : 0}px">
+            <div class="inner">{@render content()}</div>
+            {#if id === "tx" && usbOnly}<UsbLock />{/if}
+          </div>
+        </section>
+      {/snippet}
+
+      {#snippet txRows()}
         {#each tx as setting (setting.id)}
           <SettingRow
             {setting}
@@ -155,66 +188,55 @@
             onchange={(v) => onchange(setting.id, v)}
           />
         {/each}
-      </section>
+      {/snippet}
+      {@render section("tx", t("TX-Einstellungen", "TX settings"), txRows)}
 
-      <section class="card fold">
-        <button class="fold-head" aria-expanded={open.readonly} onclick={() => (open.readonly = !open.readonly)}>
-          <span class="label-caps">{t("Nur Anzeige", "Display only")}</span>
-          <span class="chevron" class:up={open.readonly}>›</span>
-        </button>
-        {#if open.readonly}
-          <div transition:slide={{ duration: 200 }}>
-            <div class="ro">
-              <div>
-                <span class="label">{t("Verstärkung (Gain)", "Gain")}</span>
-                <span class="why">{t("Wird am Drehrad des Empfängers eingestellt, nicht per USB.", "Set with the dial on the receiver, not over USB.")}</span>
-              </div>
-              <span class="value num">{receiver?.gainDialDb != null ? `${signed(receiver.gainDialDb)} dB` : "–"}</span>
+      {#snippet readonlyRows()}
+        <div class="ro">
+          <div>
+            <span class="label">{t("Verstärkung (Gain)", "Gain")}</span>
+            <span class="why">{t("Wird am Drehrad des Empfängers eingestellt, nicht per USB.", "Set with the dial on the receiver, not over USB.")}</span>
+          </div>
+          <span class="value num">{receiver?.gainDialDb != null ? `${signed(receiver.gainDialDb)} dB` : "–"}</span>
+        </div>
+        {#if plugFree}
+          <div class="ro">
+            <div>
+              <span class="label">{plugFree.label}</span>
+              <span class="why">{plugFree.locked}</span>
             </div>
-            {#if plugFree}
-              <div class="ro">
-                <div>
-                  <span class="label">{plugFree.label}</span>
-                  <span class="why">{plugFree.locked}</span>
-                </div>
-                <span class="value">{plugFree.value === "on" ? t("An", "On") : plugFree.value === "off" ? t("Aus", "Off") : "–"}</span>
-              </div>
-            {/if}
-            <div class="ro">
-              <div>
-                <span class="label">{t("Firmware-Update", "Firmware update")}</span>
-                <span class="why">{t("Nur über die DJI-App. MicDeck verändert keine Firmware.", "Only through the DJI app. MicDeck never changes firmware.")}</span>
-              </div>
-              <span class="tag">{t("nicht steuerbar", "not controllable")}</span>
-            </div>
+            <span class="value">{plugFree.value === "on" ? t("An", "On") : plugFree.value === "off" ? t("Aus", "Off") : "–"}</span>
           </div>
         {/if}
-      </section>
+        <div class="ro">
+          <div>
+            <span class="label">{t("Firmware-Update", "Firmware update")}</span>
+            <span class="why">{t("Nur über die DJI-App. MicDeck verändert keine Firmware.", "Only through the DJI app. MicDeck never changes firmware.")}</span>
+          </div>
+          <span class="tag">{t("nicht steuerbar", "not controllable")}</span>
+        </div>
+      {/snippet}
+      {@render section("readonly", t("Nur Anzeige", "Display only"), readonlyRows)}
 
-      <section class="card fold">
-        <button class="fold-head" aria-expanded={open.info} onclick={() => (open.info = !open.info)}>
-          <span class="label-caps">{t("Geräte-Info", "Device info")}</span>
-          <span class="chevron" class:up={open.info}>›</span>
-        </button>
-        {#if open.info}
-          <dl transition:slide={{ duration: 200 }}>
-            <dt>{t("Empfänger", "Receiver")}</dt>
-            <dd>{receiver ? receiver.name : "–"}</dd>
+      {#snippet infoRows()}
+        <dl>
+          <dt>{t("Empfänger", "Receiver")}</dt>
+          <dd>{receiver ? receiver.name : "–"}</dd>
+          <dt>{t("Seriennummer", "Serial number")}</dt>
+          <dd class="num">{receiver?.serial ?? "–"}</dd>
+          <dt>Firmware</dt>
+          <dd class="num">{receiver?.firmware ?? "–"}</dd>
+          {#each snapshot.transmitters.filter((m) => m.connected === true) as mic (mic.unit)}
+            <dt class="gap">{mic.unit === 1 ? t("Mikrofon", "Microphone") : t(`Mikrofon ${mic.unit}`, `Microphone ${mic.unit}`)}</dt>
+            <dd class="gap">{mic.name ?? t("Verbunden", "Connected")}</dd>
             <dt>{t("Seriennummer", "Serial number")}</dt>
-            <dd class="num">{receiver?.serial ?? "–"}</dd>
+            <dd class="num">{mic.serial ?? "–"}</dd>
             <dt>Firmware</dt>
-            <dd class="num">{receiver?.firmware ?? "–"}</dd>
-            {#each snapshot.transmitters.filter((m) => m.connected === true) as mic (mic.unit)}
-              <dt class="gap">{mic.unit === 1 ? t("Mikrofon", "Microphone") : t(`Mikrofon ${mic.unit}`, `Microphone ${mic.unit}`)}</dt>
-              <dd class="gap">{mic.name ?? t("Verbunden", "Connected")}</dd>
-              <dt>{t("Seriennummer", "Serial number")}</dt>
-              <dd class="num">{mic.serial ?? "–"}</dd>
-              <dt>Firmware</dt>
-              <dd class="num">{mic.firmware ?? "–"}</dd>
-            {/each}
-          </dl>
-        {/if}
-      </section>
+            <dd class="num">{mic.firmware ?? "–"}</dd>
+          {/each}
+        </dl>
+      {/snippet}
+      {@render section("info", t("Geräte-Info", "Device info"), infoRows)}
     </div>
   </div>
 </div>
@@ -414,17 +436,37 @@
     color: var(--text-2);
   }
   .chevron {
-    font-size: 20px;
-    line-height: 1;
-    color: var(--text-3);
-    transform: rotate(90deg);
-    transition: transform 200ms;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--text-3);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 320ms cubic-bezier(0.3, 0.7, 0.2, 1);
   }
   .chevron.up {
-    transform: rotate(-90deg);
+    transform: rotate(180deg);
   }
-  .fold dl {
-    padding: 4px 0 12px;
+  /* Closing and opening run at the same pace, together they keep the height. */
+  .body {
+    position: relative;
+    /* A little wider than the rows, so the frosted glass has a rim. */
+    margin: 0 -12px;
+    overflow: hidden;
+    border-radius: 12px;
+    opacity: 0;
+  }
+  .body.open {
+    opacity: 1;
+  }
+  .settled .body {
+    transition:
+      height 320ms cubic-bezier(0.3, 0.7, 0.2, 1),
+      opacity 220ms ease;
+  }
+  .inner {
+    padding: 4px 12px 10px;
   }
   .stack {
     display: grid;

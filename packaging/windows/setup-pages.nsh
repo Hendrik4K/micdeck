@@ -657,9 +657,11 @@ Function .onInit
   ${If} $InstVer == ""
     StrCpy $Job "install"
   ${Else}
+    ; 26.12.28 and 26.12.28+2 compare as equal, but are an update.
     nsis_tauri_utils::SemverCompare "${VERSION}" "$InstVer"
     Pop $0
     ${If} $0 = 0
+    ${AndIf} $InstVer == "${VERSION}"
       StrCpy $Maint 1
       StrCpy $Job "change"
     ${Else}
@@ -1051,7 +1053,7 @@ Function CheckRows
     nsis_tauri_utils::SemverCompare "${VERSION}" "$InstVer"
     Pop $0
     !insertmacro T $CkD4 chk_app_upd_a
-    ${If} $0 > 0
+    ${If} $0 >= 0
       !insertmacro T $1 chk_app_upd_b
     ${Else}
       !insertmacro T $1 chk_app_newer_b

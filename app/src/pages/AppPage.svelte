@@ -14,6 +14,8 @@
     onduck,
     onlanguage,
     oninput,
+    dynamic,
+    ondynamic,
   }: {
     settings: AppSettings | null;
     audio: AudioView;
@@ -26,6 +28,9 @@
     onduck: (amount: number) => void;
     onlanguage: (lang: Lang) => void;
     oninput: (nodeName: string) => Promise<void>;
+    /** The window takes the height of each page. */
+    dynamic: boolean;
+    ondynamic: (on: boolean) => void;
   } = $props();
 
   let inputError = $state<string | null>(null);
@@ -146,6 +151,13 @@
           <Switch checked={settings[row.id]} disabled={locked} label={row.label} onchange={(on) => onchange(row.id, on)} />
         </div>
       {/each}
+      <div class="row">
+        <div class="text">
+          <span class="label">{t("Dynamische Fenster", "Dynamic windows")}</span>
+          <span class="desc">{t("Das Fenster passt seine Höhe weich an jede Seite an. Ausgeschaltet behält es die Höhe, die du ihm gibst, und längere Seiten scrollen.", "The window glides to the height of each page. Turned off, it keeps the height you give it, and longer pages scroll.")}</span>
+        </div>
+        <Switch checked={dynamic} label={t("Dynamische Fenster", "Dynamic windows")} onchange={ondynamic} />
+      </div>
       {#if !IS_WINDOWS}
         <p class="note">{t("Dieselben Schalter findest du im Menü des Panel-Symbols.", "You find the same switches in the panel icon's menu.")}</p>
       {/if}

@@ -5,10 +5,13 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 
 const { version } = JSON.parse(readFileSync(new URL("./src-tauri/tauri.conf.json", import.meta.url), "utf8"));
 
+// Shown and compared as in the tag: "26.12.28+2" is 26.12.28.2.
+const shown = version.replace("+", ".");
+
 // Tauri expects a fixed dev-server port and its own files left alone.
 export default defineConfig({
   plugins: [svelte()],
-  define: { __APP_VERSION__: JSON.stringify(version) },
+  define: { __APP_VERSION__: JSON.stringify(shown) },
   clearScreen: false,
   server: {
     host: "127.0.0.1",

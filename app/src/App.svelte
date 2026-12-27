@@ -37,10 +37,12 @@
   // empty (see `go`).
   /** Space between the frame's edge and the bar. */
   const FRAME_PAD = 6;
-  const OUT_MS = 80;
-  const IN_MS = 200;
-  /** As long as the frame's transition of its height. */
-  const MORPH_MS = 180;
+  /** The old page fades out over the new one, which starts a little later. */
+  const OUT_MS = 240;
+  const IN_MS = 300;
+  const IN_AFTER_MS = 90;
+  /** As long as the frame's transition of its height; the window glides along. */
+  const MORPH_MS = 300;
   const EASING = "cubic-bezier(0.3, 0.7, 0.2, 1)";
   let mainEl = $state<HTMLElement | null>(null);
   let header = $state<HTMLElement | null>(null);
@@ -67,7 +69,7 @@
     await tick();
     if (!header || !mainEl) return;
     const top = header.offsetTop - FRAME_PAD;
-    const panel = mainEl.querySelector<HTMLElement>(".page > :first-child");
+    const panel = mainEl.querySelector<HTMLElement>(".page:not(.leaving) > :first-child");
     const bottom = panel ? panel.offsetTop + panel.offsetHeight : header.offsetTop + header.offsetHeight + FRAME_PAD;
     frame = { top, height: bottom - top, bar: (panel ? panel.offsetTop : bottom) - top };
     const active = header.querySelector<HTMLElement>('nav button[aria-current="page"]');
@@ -113,17 +115,75 @@
     measureFrame();
   });
 
-  // The window ends below the page and grows or shrinks with it (only the
-  // settings page is taller); the user only chooses the width.
+  // The window ends below the page and grows or shrinks with it; the user only
+  // chooses the width. With "dynamic windows" off it keeps the height the user
+  // gave it, and longer pages scroll.
+  const DYNAMIC_KEY = "micdeck.dynamicWindow";
+  const HEIGHT_KEY = "micdeck.windowHeight";
+  let dynamic = $state(stored(DYNAMIC_KEY) !== "off");
+  function stored(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+  function store(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Not remembered then; it still works until the next start.
+    }
+  }
+  function setDynamic(on: boolean) {
+    dynamic = on;
+    store(DYNAMIC_KEY, on ? "on" : "off");
+    if (on) glideWindow();
+    else keepHeight();
+  }
+  let keepTimer = 0;
+  /** Remember the user's own height for the next start. */
+  function keepHeight() {
+    window.clearTimeout(keepTimer);
+    if (dynamic) return;
+    keepTimer = window.setTimeout(() => {
+      if (!dynamic && place === "free" && !document.hidden) store(HEIGHT_KEY, String(window.innerHeight));
+    }, 400);
+  }
   let pageObserver: ResizeObserver | undefined;
   let fitTimer = 0;
   async function fitNow() {
     window.clearTimeout(fitTimer);
-    const pageEl = mainEl?.querySelector<HTMLElement>(".page");
-    if (!pageEl || !backend) return;
+    const pageEl = mainEl?.querySelector<HTMLElement>(".page:not(.leaving)");
+    if (!pageEl || !backend || !dynamic) return;
     const zoom = Number(document.documentElement.style.zoom || 1);
     const bottom = pageEl.offsetTop + pageEl.offsetHeight + (ownFrame ? 14 : 22);
-    await backend.fitHeight(Math.ceil(bottom * zoom)).catch(() => {});
+    const height = Math.ceil(bottom * zoom);
+    if (glide) glide.to = height;
+    else await backend.fitHeight(height).catch(() => {});
+  }
+  /** The window on its way to a new height; a change in between only moves
+   *  the goal. */
+  let glide: { from: number; to: number; began: number } | null = null;
+  function glideWindow() {
+    if (!dynamic) return;
+    // On from what is on screen, also in the middle of the last glide.
+    const next = { from: window.innerHeight, to: window.innerHeight, began: performance.now() };
+    const already = glide !== null;
+    glide = next;
+    void fitNow();
+    if (already) return;
+    const step = async (now: number) => {
+      if (!glide) return;
+      const x = Math.min(1, Math.max(0, (now - glide.began) / MORPH_MS));
+      const eased = x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2;
+      const height = Math.round(glide.from + (glide.to - glide.from) * eased);
+      const done = x === 1;
+      if (done) glide = null;
+      await backend?.fitHeight(height).catch(() => {});
+      if (!done) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
   function fitWindow() {
     window.clearTimeout(fitTimer);
@@ -136,7 +196,7 @@
     void failure;
     tick().then(() => {
       pageObserver?.disconnect();
-      const pageEl = mainEl?.querySelector<HTMLElement>(".page");
+      const pageEl = mainEl?.querySelector<HTMLElement>(".page:not(.leaving)");
       if (!pageEl) return;
       pageObserver = new ResizeObserver(fitWindow);
       pageObserver.observe(pageEl);
@@ -144,30 +204,44 @@
   });
 
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const pageRoot = () => mainEl?.querySelector<HTMLElement>(".page") ?? null;
-  const firstPanel = () => mainEl?.querySelector<HTMLElement>(".page > :first-child") ?? null;
+  const pageRoot = () => mainEl?.querySelector<HTMLElement>(".page:not(.leaving)") ?? null;
+  const firstPanel = () => mainEl?.querySelector<HTMLElement>(".page:not(.leaving) > :first-child") ?? null;
   /** A page change is on its way: no scroll bar while the window is not yet
    *  as high as the new page. */
   let switching = $state(false);
   let settle = 0;
 
-  /** The old page fades out on its sheet, the sheet takes the height of the
-   *  new first panel, the new page fades in. A click in between goes on from
-   *  what is on screen, straight to the page picked last. */
+  /** A picture of the page as it is, laid over the next one to fade out. */
+  function leaveBehind(old: HTMLElement): HTMLElement {
+    const copy = old.cloneNode(true) as HTMLElement;
+    const scrolled = old.querySelectorAll("*");
+    copy.classList.add("leaving");
+    copy.inert = true;
+    copy.setAttribute("aria-hidden", "true");
+    copy.style.cssText += `top:${old.offsetTop - (mainEl?.scrollTop ?? 0)}px;left:${old.offsetLeft}px;width:${old.offsetWidth}px`;
+    mainEl?.append(copy);
+    copy.querySelectorAll("*").forEach((el, i) => {
+      if (scrolled[i].scrollTop) el.scrollTop = scrolled[i].scrollTop;
+    });
+    return copy;
+  }
+
+  /** The old page fades out over its sheet while the sheet and the window
+   *  take their new height and the new page fades in. A click in between goes
+   *  on from what is on screen, straight to the page picked last. */
   async function followAim() {
     window.clearTimeout(settle);
     switching = true;
-    const quick = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const quick = document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     while (page !== aim) {
       const old = pageRoot();
-      let leaving: Animation | undefined;
+      const before = firstPanel()?.offsetHeight ?? 0;
       if (old && !quick) {
         // A page that has only just begun to show is gone sooner.
         const from = Number(getComputedStyle(old).opacity);
-        leaving = old.animate([{ opacity: from }, { opacity: 0 }], { duration: OUT_MS * from, fill: "forwards" });
-        await wait(OUT_MS * from);
+        const copy = leaveBehind(old);
+        copy.animate([{ opacity: from }, { opacity: 0 }], { duration: OUT_MS, easing: "ease-in-out", fill: "forwards" }).finished.finally(() => copy.remove());
       }
-      const before = firstPanel()?.offsetHeight ?? 0;
       const here = aim;
       page = here;
       remember(here);
@@ -176,13 +250,15 @@
       const panel = firstPanel();
       const more = (panel?.offsetHeight ?? 0) - before;
       if (!quick) {
-        pageRoot()?.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: IN_MS, easing: "ease-out" });
+        pageRoot()?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: IN_MS, delay: IN_AFTER_MS, easing: "ease-in-out", fill: "backwards" });
         if (more > 0) panel?.animate([{ clipPath: `inset(0 0 ${more}px 0 round 0 0 18px 18px)` }, { clipPath: "inset(0 0 0 0 round 0 0 18px 18px)" }], { duration: MORPH_MS, easing: EASING });
       }
-      // Back on the page it left: that one must not stay faded out.
-      leaving?.cancel();
       if (here === "app") backend?.appSettings().then((s) => (appSettings = s), () => {});
-      await Promise.all([measureFrame(), fitNow()]);
+      if (quick) await Promise.all([measureFrame(), fitNow()]);
+      else {
+        glideWindow();
+        await measureFrame();
+      }
       for (let ms = 0; ms < MORPH_MS && aim === here && !quick; ms += 30) await wait(30);
     }
     // The window's new size arrives a moment after the call.
@@ -352,10 +428,13 @@
     window.addEventListener("resize", fit);
     window.addEventListener("resize", measureFrame);
     window.addEventListener("resize", fitWindow);
+    window.addEventListener("resize", keepHeight);
 
     (async () => {
       try {
         backend = await connect();
+        const own = Number(stored(HEIGHT_KEY));
+        if (!dynamic && own > 0) safe(backend.fitHeight(own));
         checkPlace();
         // Listeners registered after the page went away are removed at once.
         const listen = (u: () => void) => (closed ? u() : unlisten.push(u));
@@ -396,6 +475,7 @@
       window.removeEventListener("blur", checkFocus);
       window.removeEventListener("resize", measureFrame);
       window.removeEventListener("resize", fitWindow);
+      window.removeEventListener("resize", keepHeight);
       pageObserver?.disconnect();
       observer?.disconnect();
       unlisten.forEach((u) => u());
@@ -461,7 +541,7 @@
       {:else if page === "diagnose"}
         <Diagnose {snapshot} />
       {:else}
-        <AppPage settings={appSettings} audio={snapshot.audio} hasStatus={snapshot.receiver?.link.kind === "open"} onchange={setAppSetting} onvolume={setMuteSoundVolume} onduck={setDuckAmount} onlanguage={setLanguage} oninput={setInput} />
+        <AppPage settings={appSettings} audio={snapshot.audio} hasStatus={snapshot.receiver?.link.kind === "open"} onchange={setAppSetting} onvolume={setMuteSoundVolume} onduck={setDuckAmount} onlanguage={setLanguage} oninput={setInput} {dynamic} ondynamic={setDynamic} />
       {/if}
     {:else}
       <p class="muted">{t("Starte …", "Starting …")}</p>
@@ -541,6 +621,12 @@
   main.switching {
     overflow-y: hidden;
   }
+  /* The page just left, see `leaveBehind`. */
+  main > :global(.page.leaving) {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+  }
   .frame {
     position: absolute;
     overflow: hidden;
@@ -551,8 +637,8 @@
     border-radius: 22px;
     background: #1c1e21;
     transition:
-      height 180ms cubic-bezier(0.3, 0.7, 0.2, 1),
-      top 180ms ease;
+      height 300ms cubic-bezier(0.3, 0.7, 0.2, 1),
+      top 300ms ease;
   }
   /* Lies behind the first panel in the same colour and stays when the page
      changes. */

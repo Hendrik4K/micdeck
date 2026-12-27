@@ -32,7 +32,7 @@
     testable?: boolean;
     /** The input is muted: the last peak goes at once. */
     muted?: boolean;
-    /** Top right, from the −24 mark to the end of the readouts (the mute button). */
+    /** Top right, left of the average, ending with the bars (the mute button). */
     side?: Snippet;
     /** Opens the microphone test; `undefined` hides the button. */
     onTest?: () => void;
@@ -168,11 +168,41 @@
     }
   }
 
+  /** The full name around its initial: "" L "inks", or "Sender 1 · " L "". */
+  const parts = $derived(
+    labels.map((label, c) => {
+      const at = label.endsWith(`· ${initials[c]}`) ? label.length - 1 : 0;
+      return { before: [...label.slice(0, at)], after: [...label.slice(at + 1)] };
+    }),
+  );
+
+  // A click on a level swaps dBFS for 0 to 100, for all channels at once:
+  // how far the bar reaches, for everybody who doesn't think in decibels.
+  const UNIT_KEY = "micdeck.levelUnit";
+  let percent = $state(readPercent());
+  function readPercent() {
+    try {
+      return localStorage.getItem(UNIT_KEY) === "percent";
+    } catch {
+      return false;
+    }
+  }
+  const unitHint = $derived(percent ? t("Klicken: in Dezibel (dBFS) zeigen", "Click: show decibels (dBFS)") : t("Klicken: als Zahl von 0 bis 100 zeigen", "Click: show a number from 0 to 100"));
+  function switchUnit() {
+    percent = !percent;
+    try {
+      localStorage.setItem(UNIT_KEY, percent ? "percent" : "dbfs");
+    } catch {
+      // Not remembered then; the click still works.
+    }
+  }
+
   const fraction = (db: number) => Math.min(1, Math.max(0, (db - MIN_DB) / -MIN_DB));
   const readout = (db: number | undefined) =>
     db === undefined || db <= MIN_DB
       ? "−∞"
       : db.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).replace("-", "−");
+  const share = (db: number | undefined) => String(Math.round(fraction(db ?? FLOOR_DBFS) * 100));
   const signed = (db: number) => (db < 0 ? `−${-db}` : `${db}`);
   /** Short enough to sit at the start of the bars, left of the −48 mark. */
   /** "Normale Sprechlautstärke" (or its English counterpart) becomes "Normal". */
@@ -198,6 +228,13 @@
   });
 </script>
 
+{#snippet face(shown: boolean, value: string, unit: string)}
+  <span class="face" class:shown aria-hidden={!shown}
+    ><span class="value"><span class="peak">{value}</span><span class="none">–</span></span
+    ><small>{#each unit as letter, i (i)}<i style:--i={i}>{letter}</i>{/each}</small></span
+  >
+{/snippet}
+
 <section class="card meter" class:compact>
   <header class="card-head">
     <div class="grow">
@@ -215,6 +252,19 @@
     </div>
     {#if frame?.simulated}<span class="sim">{t("Simuliert", "Simulated")}</span>{/if}
     {#if side}<div class="side">{@render side()}</div>{/if}
+    <!-- The average counts for more than the two levels below it. -->
+    <button
+      class="db avg num"
+      title="{t('Gleitender Mittelwert der letzten Sekunden', 'Moving average of the last few seconds')}. {unitHint}"
+      onclick={switchUnit}
+    >
+      {#if signal.status === "present" && signal.loudnessDbfs !== null}
+        <span class="both" transition:fade={{ duration: 260 }}>
+          {@render face(!percent, `Ø ${signed(signal.loudnessDbfs)}`, "dB")}
+          {@render face(percent, `Ø ${share(signal.loudnessDbfs)}`, "%")}
+        </span>
+      {/if}
+    </button>
   </header>
 
   <div class="body">
@@ -228,8 +278,10 @@
               title={long ? t("Klicken: nur L und R zeigen", "Click: show just L and R") : t("Klicken: ausgeschrieben zeigen", "Click: show the full names")}
               onclick={switchNames}
             >
-              <span class:shown={compact} aria-hidden="true">{initials[c]}</span>
-              <span class:shown={!compact} aria-hidden="true">{labels[c]}</span>
+              <span class="letters" class:shown={!compact} aria-hidden="true"
+                ><span class="before"><span>{#each parts[c].before as letter, i (i)}<i style:--i={i}>{letter}</i>{/each}</span></span
+                >{initials[c]}{#each parts[c].after as letter, i (i)}<i style:--i={i}>{letter}</i>{/each}</span
+              >
             </button>
           {:else}
             <span class="name">{labels[c] ?? `${t("Kanal", "Channel")} ${c + 1}`}</span>
@@ -241,29 +293,33 @@
             ></div>
             <div class="hold" class:quiet={quiet[c] ?? true} style:left="{fraction(held[c] ?? FLOOR_DBFS) * 100}%"></div>
           </div>
-          <span class="db num" class:quiet={quiet[c] ?? true}>
-            <span class="value"><span class="peak">{readout(counted[c])}</span><span class="none">–</span></span><small>dBFS</small>
-          </span>
+          <button
+            class="db num"
+            class:quiet={quiet[c] ?? true}
+            title={unitHint}
+            onclick={switchUnit}
+          >
+            {@render face(!percent, readout(counted[c]), "dBFS")}
+            {@render face(percent, share(counted[c]), "%")}
+          </button>
         </div>
       {/each}
       {#if overlay}
         <div class="overlay">{overlay}</div>
       {/if}
     </div>
-    <!-- Below the bars: how loud on the left, the scale, the average on the right. -->
-    <div class="row scale-row" title={t("Gleitender Mittelwert der letzten Sekunden", "Moving average of the last few seconds")}>
+    <!-- Below the bars: how loud on the left, then the scale. -->
+    <div class="row scale-row">
       <span></span>
       <div class="scale" aria-hidden="true">
         {#if loudness}
           <span class="loud" class:warn={signal.status === "silent"}><CubeText text={loudness} value={signal.status === "silent" ? -Infinity : (signal.loudnessDbfs ?? 0)} /></span>
         {/if}
         {#each TICKS as tk (tk)}
-          <span class="tick" style:left="{fraction(tk) * 100}%">{tk === 0 ? "0" : String(tk).replace("-", "−")}</span>
+          <span class="tick" class:end={tk === 0} style:left="{fraction(tk) * 100}%">{tk === 0 ? "0" : String(tk).replace("-", "−")}</span>
         {/each}
       </div>
-      <span class="avg num">
-        {#if signal.status === "present" && signal.loudnessDbfs !== null}Ø {signed(signal.loudnessDbfs)} dB{/if}
-      </span>
+      <span></span>
     </div>
   </div>
 
@@ -283,6 +339,10 @@
     --name: 82px;
     --db: 100px;
     --gap: 14px;
+    /* Names and bars move together. */
+    --glide: 420ms cubic-bezier(0.3, 0.7, 0.2, 1);
+    /* Letters hop a little too high and settle. */
+    --hop: 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
     display: flex;
     flex-direction: column;
   }
@@ -291,6 +351,7 @@
   }
   .card-head {
     margin-bottom: 0;
+    gap: var(--gap);
   }
   .sim {
     font-size: 11px;
@@ -325,11 +386,10 @@
     display: grid;
     gap: 9px;
   }
-  /* From the −24 mark (60 % of the scale) to the right edge of the readouts. */
+  /* Ends where the bars end; always the same width, whatever the names. */
   .side {
     flex: none;
-    width: calc((100% - var(--name) - 2 * var(--gap) - var(--db)) * 0.4 + var(--gap) + var(--db));
-    transition: width 260ms cubic-bezier(0.3, 0.7, 0.2, 1);
+    width: calc((100% - 14px - 2 * var(--gap) - var(--db)) * 0.4 + var(--gap) + var(--db));
   }
   .rows {
     position: relative;
@@ -341,7 +401,7 @@
     grid-template-columns: var(--name) 1fr var(--db);
     gap: var(--gap);
     align-items: center;
-    transition: grid-template-columns 260ms cubic-bezier(0.3, 0.7, 0.2, 1);
+    transition: grid-template-columns var(--glide);
   }
   .name {
     color: var(--text);
@@ -377,15 +437,43 @@
     outline: 2px solid var(--accent);
     outline-offset: 4px;
   }
-  button.name span {
-    grid-area: 1 / 1;
-    width: 0;
-    opacity: 0;
-    transition: opacity 120ms;
+  /* The initial stays; the other letters hop up from below, one after the
+     other from the left, and fade out again. */
+  .letters {
+    display: flex;
+    white-space: pre;
   }
-  button.name span.shown {
+  i {
+    display: inline-block;
+    font-style: normal;
+  }
+  .letters i,
+  .face i {
+    opacity: 0;
+    transform: translateY(0.75em);
+    transition:
+      opacity 140ms ease,
+      transform 200ms ease-in;
+  }
+  .letters.shown i,
+  .face.shown i {
     opacity: 1;
-    transition: opacity 180ms 100ms;
+    transform: none;
+    transition:
+      opacity 160ms ease calc(60ms + var(--i) * 38ms),
+      transform var(--hop) calc(60ms + var(--i) * 38ms);
+  }
+  /* Letters in front of the initial push it to the right. */
+  .before {
+    display: grid;
+    grid-template-columns: 0fr;
+    transition: grid-template-columns var(--glide);
+  }
+  .shown .before {
+    grid-template-columns: 1fr;
+  }
+  .before > span {
+    min-width: 0;
   }
   .track {
     position: relative;
@@ -440,12 +528,53 @@
     opacity: 1;
     transition: opacity 260ms 200ms ease;
   }
+  /* Decibels and 0 to 100 lie on top of each other. */
+  .face {
+    grid-area: 1 / 1;
+    opacity: 0;
+    transform: translateY(0.6em);
+    transition:
+      opacity 140ms ease,
+      transform 200ms ease-in;
+  }
+  .face.shown {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity 180ms ease 90ms,
+      transform var(--hop) 90ms;
+  }
   .db {
+    display: grid;
+    justify-items: end;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    font-family: inherit;
+    cursor: pointer;
+    transition: color 140ms;
     text-align: right;
     font-size: 18px;
     font-weight: 600;
     color: var(--text);
     white-space: nowrap;
+  }
+  .db:hover {
+    color: var(--state);
+  }
+  .db.avg {
+    flex: none;
+    width: var(--db);
+    min-height: 32px;
+    align-items: center;
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--state);
+  }
+  .both {
+    display: grid;
+    justify-items: end;
   }
   .db small {
     margin-left: 5px;
@@ -463,6 +592,10 @@
     position: absolute;
     transform: translateX(-50%);
   }
+  /* The 0 ends exactly where the bars end. */
+  .tick.end {
+    transform: translateX(-100%);
+  }
   .loud {
     position: absolute;
     left: 0;
@@ -473,13 +606,6 @@
   }
   .loud.warn {
     color: var(--warn);
-  }
-  .avg {
-    text-align: center;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--state);
-    white-space: nowrap;
   }
   .idle .track {
     opacity: 0.35;

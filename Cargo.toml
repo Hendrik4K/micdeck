@@ -10,7 +10,9 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.58"
+# Year.month.day. A second release on the same day is "26.12.28+2", its tag
+# "v26.12.28.2": Cargo and Tauri allow only three numbers.
+version = "26.12.28"
 edition = "2024"
 rust-version = "1.90"
 publish = false
