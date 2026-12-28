@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** How long a height stays at one stroke; the microphone test keeps time with it. */
+  export const STEP_MS = 110;
+</script>
+
 <script lang="ts">
   // The last peaks as a small waveform: strokes that stay where they are, the
   // newest on the right, moving on one stroke per step. Sits inside the light
@@ -9,7 +14,6 @@
   let { frame }: { frame: LevelFrame | null } = $props();
 
   const X = [3.5, 6.9, 10.3, 13.7, 17.1, 20.5];
-  const STEP_MS = 110;
   const EASE_S = 0.04;
   const STALE_MS = 300;
   /** Stroke heights in the 24-unit picture: silence, and the loudest peak.

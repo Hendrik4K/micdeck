@@ -4,8 +4,10 @@
   import { FLOOR_DBFS, type LevelFrame, type MeterState, type SignalView } from "./types";
   import { ownFrame } from "./api";
   import CubeText from "./CubeText.svelte";
+  import TurnText from "./TurnText.svelte";
   import { locale, t } from "./i18n.svelte";
   import { QUIET_AFTER_S, SOUND_FROM } from "./levelCard";
+  import { fraction, MIN_DB, shortLoudness, switchUnit, unit } from "./levelUnit.svelte";
   import { animate, pace, stopAnimating } from "./pace.svelte";
 
   let {
@@ -17,6 +19,7 @@
     recording = [],
     testable = false,
     muted = false,
+    gain = 0,
     side,
     onTest,
   }: {
@@ -32,13 +35,14 @@
     testable?: boolean;
     /** The input is muted: the last peak goes at once. */
     muted?: boolean;
+    /** What the receiver's dial adds, in dB. */
+    gain?: number;
     /** Top right, left of the average, ending with the bars (the mute button). */
     side?: Snippet;
     /** Opens the microphone test; `undefined` hides the button. */
     onTest?: () => void;
   } = $props();
 
-  const MIN_DB = -60;
   const FALL_DB_PER_S = 24;
   /** The bar glides up to a new peak instead of jumping: most of the way in
    *  about 0.1 s, and all of it (never short of the peak) within 0.2 s. */
@@ -176,39 +180,54 @@
     }),
   );
 
-  // A click on a level swaps dBFS for 0 to 100, for all channels at once:
-  // how far the bar reaches, for everybody who doesn't think in decibels.
-  const UNIT_KEY = "micdeck.levelUnit";
-  let percent = $state(readPercent());
-  function readPercent() {
-    try {
-      return localStorage.getItem(UNIT_KEY) === "percent";
-    } catch {
-      return false;
+  // Written out, the names get just the room they need, in every language: the
+  // widest one ends as far from the bars as the wider of the two letters does.
+  let rowsEl = $state<HTMLElement | null>(null);
+  let longNames = $state<number | null>(null);
+  const SHORT_NAMES = 14;
+  function measureNames() {
+    let letter = 0;
+    let full = 0;
+    for (const el of rowsEl?.querySelectorAll<HTMLElement>(".letters") ?? []) {
+      const width = (part: string) => el.querySelector<HTMLElement>(part)!.offsetWidth;
+      letter = Math.max(letter, width(".initial"));
+      // What stands in front is folded away while only the letter shows.
+      full = Math.max(full, el.offsetWidth - width(".before") + el.querySelector(".before > span")!.scrollWidth);
     }
+    longNames = letter ? full + Math.max(0, SHORT_NAMES - letter) : null;
   }
-  const unitHint = $derived(percent ? t("Klicken: in Dezibel (dBFS) zeigen", "Click: show decibels (dBFS)") : t("Klicken: als Zahl von 0 bis 100 zeigen", "Click: show a number from 0 to 100"));
-  function switchUnit() {
-    percent = !percent;
-    try {
-      localStorage.setItem(UNIT_KEY, percent ? "percent" : "dbfs");
-    } catch {
-      // Not remembered then; the click still works.
-    }
-  }
+  $effect(() => {
+    void [parts, shortable, rowsEl];
+    measureNames();
+    void document.fonts.ready.then(measureNames);
+  });
+  const nameRoom = $derived(compact ? SHORT_NAMES : shortable ? longNames : null);
 
-  const fraction = (db: number) => Math.min(1, Math.max(0, (db - MIN_DB) / -MIN_DB));
+  // A click on a level swaps dBFS for 0 to 100, for all channels at once:
+  // the letters turn over like cards (levelUnit.svelte.ts).
+  const percent = $derived(unit.percent);
+  const unitHint = $derived(percent ? t("Klicken: in Dezibel (dBFS) zeigen", "Click: show decibels (dBFS)") : t("Klicken: als Zahl von 0 bis 100 zeigen", "Click: show a number from 0 to 100"));
+
   const readout = (db: number | undefined) =>
     db === undefined || db <= MIN_DB
       ? "−∞"
       : db.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).replace("-", "−");
   const share = (db: number | undefined) => String(Math.round(fraction(db ?? FLOOR_DBFS) * 100));
+  /** The part of a bar the dial adds; below 0 dB it adds nothing. */
+  const boost = $derived(fraction(MIN_DB + Math.max(0, gain)));
+  /** Stays in the capsule while that closes. */
+  let boostShown = $state(0);
+  $effect.pre(() => {
+    if (gain > 0) boostShown = gain;
+  });
+  const trackHint = $derived(
+    t("Spitzenpegel, gemessen am PC", "Peak level, measured on the PC") +
+      (gain > 0 ? t(`. Orange: +${gain} dB vom Drehrad am Empfänger`, `. Orange: +${gain} dB from the dial on the receiver`) : ""),
+  );
   const signed = (db: number) => (db < 0 ? `−${-db}` : `${db}`);
   /** Short enough to sit at the start of the bars, left of the −48 mark. */
-  /** "Normale Sprechlautstärke" (or its English counterpart) becomes "Normal". */
-  const short = (label: string) => (/^normal/i.test(label) ? "Normal" : label);
   const loudness = $derived.by(() => {
-    if (signal.status === "present") return signal.loudness ? short(signal.loudness) : null;
+    if (signal.status === "present") return signal.loudness ? shortLoudness(signal.loudness) : null;
     if (signal.status === "silent") return t("Stille", "Silence");
     return null;
   });
@@ -228,14 +247,19 @@
   });
 </script>
 
-{#snippet face(shown: boolean, value: string, unit: string)}
-  <span class="face" class:shown aria-hidden={!shown}
-    ><span class="value"><span class="peak">{value}</span><span class="none">–</span></span
-    ><small>{#each unit as letter, i (i)}<i style:--i={i}>{letter}</i>{/each}</small></span
-  >
+{#snippet faces(sides: [string, string][])}
+  {@const long = Math.max(...sides.map(([value, name]) => value.length + name.length))}
+  {#each sides as [value, name], side (side)}
+    {@const shown = percent === (side === 1)}
+    {@const start = long - value.length - name.length}
+    <span class="face" class:shown aria-hidden={!shown}
+      ><span class="value"><span class="peak"><TurnText text={value} {shown} turning={unit.turning} {start} /></span><span class="none">–</span></span
+      ><small><TurnText text={name} {shown} turning={unit.turning} start={start + value.length} /></small></span
+    >
+  {/each}
 {/snippet}
 
-<section class="card meter" class:compact>
+<section class="card meter" style:--name={nameRoom === null ? undefined : `${nameRoom}px`}>
   <header class="card-head">
     <div class="grow">
       <h2>{t("Audio-Monitor", "Audio monitor")}</h2>
@@ -260,15 +284,14 @@
     >
       {#if signal.status === "present" && signal.loudnessDbfs !== null}
         <span class="both" transition:fade={{ duration: 260 }}>
-          {@render face(!percent, `Ø ${signed(signal.loudnessDbfs)}`, "dB")}
-          {@render face(percent, `Ø ${share(signal.loudnessDbfs)}`, "%")}
+          {@render faces([[`Ø ${signed(signal.loudnessDbfs)}`, "dB"], [`Ø ${share(signal.loudnessDbfs)}`, "%"]])}
         </span>
       {/if}
     </button>
   </header>
 
   <div class="body">
-    <div class="rows" class:idle={overlay !== null}>
+    <div class="rows" class:idle={overlay !== null} bind:this={rowsEl}>
       {#each Array.from({ length: channels }, (_, i) => i) as c (c)}
         <div class="row">
           {#if shortable}
@@ -280,17 +303,16 @@
             >
               <span class="letters" class:shown={!compact} aria-hidden="true"
                 ><span class="before"><span>{#each parts[c].before as letter, i (i)}<i style:--i={i}>{letter}</i>{/each}</span></span
-                >{initials[c]}{#each parts[c].after as letter, i (i)}<i style:--i={i}>{letter}</i>{/each}</span
+                ><span class="initial">{initials[c]}</span>{#each parts[c].after as letter, i (i)}<i style:--i={i}>{letter}</i>{/each}</span
               >
             </button>
           {:else}
             <span class="name">{labels[c] ?? `${t("Kanal", "Channel")} ${c + 1}`}</span>
           {/if}
-          <div class="track" title={t("Spitzenpegel, gemessen am PC", "Peak level, measured on the PC")}>
-            <div
-              class="fill"
-              style:clip-path="inset(0 {(1 - fraction(shown[c] ?? FLOOR_DBFS)) * 100}% 0 0 round 999px)"
-            ></div>
+          <div class="track" title={trackHint} style:--level={fraction(shown[c] ?? FLOOR_DBFS)} style:--boost={boost}>
+            <div class="fill"></div>
+            <!-- What the dial adds: the last piece of the bar, set apart from it. -->
+            <div class="slot"><span class="boost num"><span class="gain">+{boostShown}</span></span></div>
             <div class="hold" class:quiet={quiet[c] ?? true} style:left="{fraction(held[c] ?? FLOOR_DBFS) * 100}%"></div>
           </div>
           <button
@@ -299,8 +321,7 @@
             title={unitHint}
             onclick={switchUnit}
           >
-            {@render face(!percent, readout(counted[c]), "dBFS")}
-            {@render face(percent, share(counted[c]), "%")}
+            {@render faces([[readout(counted[c]), "dBFS"], [share(counted[c]), "%"]])}
           </button>
         </div>
       {/each}
@@ -345,9 +366,6 @@
     --hop: 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
     display: flex;
     flex-direction: column;
-  }
-  .meter.compact {
-    --name: 14px;
   }
   .card-head {
     margin-bottom: 0;
@@ -441,22 +459,22 @@
      other from the left, and fade out again. */
   .letters {
     display: flex;
+    /* Not stretched to the column: its width is measured. */
+    width: max-content;
     white-space: pre;
   }
   i {
     display: inline-block;
     font-style: normal;
   }
-  .letters i,
-  .face i {
+  .letters i {
     opacity: 0;
     transform: translateY(0.75em);
     transition:
       opacity 140ms ease,
       transform 200ms ease-in;
   }
-  .letters.shown i,
-  .face.shown i {
+  .letters.shown i {
     opacity: 1;
     transform: none;
     transition:
@@ -475,8 +493,15 @@
   .before > span {
     min-width: 0;
   }
+  @property --boost {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+  }
   .track {
     position: relative;
+    /* Glides when the dial turns. */
+    transition: --boost 420ms cubic-bezier(0.3, 0.7, 0.2, 1);
     height: 24px;
     border-radius: 999px;
     background: var(--surface-3);
@@ -496,7 +521,37 @@
       var(--warn) 88%,
       var(--error) 92%
     );
+    /* Ends where the capsule starts, with a small gap. */
+    clip-path: inset(0 calc((1 - var(--level) + var(--boost)) * 100% + min(3px, var(--boost) * 60px)) 0 0 round 999px);
     will-change: clip-path;
+  }
+  /* Quiet sound: the capsule slides out on the left. */
+  .slot {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 999px;
+  }
+  /* As wide as the gain on the scale, its right end is the level. */
+  .boost {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc((var(--level) - var(--boost)) * 100%);
+    width: calc(var(--boost) * 100%);
+    display: grid;
+    place-content: center;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #f68a48;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1;
+    color: #2a1204;
+  }
+  /* Gone before the edge would cut it off. */
+  .gain {
+    opacity: clamp(0, 1 + (var(--level) - var(--boost)) * 40, 1);
   }
   .hold {
     position: absolute;
@@ -524,25 +579,13 @@
   .db .none {
     opacity: 0;
   }
-  .db.quiet .none {
+  .db.quiet .shown .none {
     opacity: 1;
     transition: opacity 260ms 200ms ease;
   }
   /* Decibels and 0 to 100 lie on top of each other. */
   .face {
     grid-area: 1 / 1;
-    opacity: 0;
-    transform: translateY(0.6em);
-    transition:
-      opacity 140ms ease,
-      transform 200ms ease-in;
-  }
-  .face.shown {
-    opacity: 1;
-    transform: none;
-    transition:
-      opacity 180ms ease 90ms,
-      transform var(--hop) 90ms;
   }
   .db {
     display: grid;

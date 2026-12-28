@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { slide } from "svelte/transition";
   import type { Check, DeviceImages, LedLayout, LedSpot, LevelFrame, Snapshot } from "./types";
   // Built-in pictures of the devices (AI-generated, see THIRD_PARTY.md), with
   // every light unlit: the lights are laid over them. The user's own pictures
@@ -12,18 +13,25 @@
   import ringGreen from "../assets/devices/ring-green.webp";
   import ringRed from "../assets/devices/ring-red.webp";
   import ringYellow from "../assets/devices/ring-yellow.webp";
+  import lampGreen from "../assets/devices/lamp-green.webp";
+  import lampYellow from "../assets/devices/lamp-yellow.webp";
+  import Dial from "./Dial.svelte";
   import UsbLock from "./UsbLock.svelte";
   import Wave from "./Wave.svelte";
   import { redLights, type Ring } from "./redLights";
+  import { anyPending, byId, errorFor, signed } from "./settings";
+  import { crumble } from "./crumble";
   import { t } from "./i18n.svelte";
   import type { DeviceName } from "./api";
-  // Handwriting for the "hold to switch on" note (OFL, see THIRD_PARTY.md).
+  // Handwriting for the "press the button" note (OFL, see THIRD_PARTY.md).
   import "@fontsource/caveat/latin-600.css";
 
   let {
     snapshot,
     images,
     level = null,
+    now,
+    onsetting,
     onmute,
     onjack,
     onimage,
@@ -33,6 +41,8 @@
     images: DeviceImages;
     /** Drawn as a waveform inside the microphone's light ring. */
     level?: LevelFrame | null;
+    now: number;
+    onsetting: (id: string, value: string) => void;
     /** A click on the microphone mutes or unmutes. */
     onmute?: () => void;
     onjack?: (nodeName: string) => void;
@@ -54,7 +64,7 @@
 
   function editEnter(device: DeviceName) {
     clearTimeout(leaveTimer[device]);
-    if (edit[device] !== "idle") return;
+    if (!onimage || edit[device] !== "idle") return;
     edit[device] = "arming";
     armTimer[device] = window.setTimeout(() => (edit[device] = "shown"), ARM_MS);
   }
@@ -123,11 +133,13 @@
   const noDriver = $derived(snapshot.receiver?.link.kind === "noDriver");
 
   // Status lights drawn over the pictures, like the ones on the devices:
-  // power next to "MIC RX", one per microphone above "1"/"2", and the light
-  // on the microphone. Yellow blinks while the microphone is not connected.
-  // Muted, the ring on the microphone turns red; the receiver's lights show
-  // what the real ones do, and those stay green.
-  type Light = "green" | "red" | "yellow" | "dark" | null;
+  // its status on the back edge, one per microphone below "1"/"2", and the
+  // light on the microphone, which blinks yellow while it is not connected.
+  // Muted, the ring on the microphone turns red. The receiver's lights show
+  // what the real ones do, and those don't know about muting: green while the
+  // microphone is linked, yellow with noise reduction, and both blink green
+  // while the receiver looks for one.
+  type Light = "green" | "red" | "yellow" | "cyan" | "search" | "dark" | null;
   const muted = $derived(snapshot.audio.source?.muted === true);
   /** Nobody reports the microphone (Windows), but its sound arrives. Without a
    *  linked microphone the receiver only delivers digital silence. Muted, the
@@ -138,22 +150,82 @@
     else if (!muted && snapshot.audio.signal.status !== "unknown") heardLast = snapshot.audio.signal.status === "present";
   });
   const heard = $derived(on && tx1?.connected == null && heardLast);
+  /** The receiver also records the second, quieter track. */
+  const safety = $derived(byId(snapshot.deviceSettings, "safety-track"));
+  const backup = $derived(on && !jackMode && safety?.value === "on");
+  const backupError = $derived(errorFor(snapshot.deviceLog, "safety-track", now));
+  /** A click on its mark switches it off, and the row crumbles: "flying" while
+   *  the pieces are on their way, "gone" until the empty row has closed. */
+  let crumbled = $state<"flying" | "gone" | null>(null);
+  let backupRow = $state<HTMLElement | null>(null);
+  async function endBackup(e: MouseEvent) {
+    const name = backupRow?.querySelector<HTMLElement>(".name");
+    if (crumbled || !backupRow || !name || anyPending(snapshot.deviceSettings)) return;
+    onsetting("safety-track", "off");
+    const pieces = crumble(backupRow, e.currentTarget as HTMLElement, name);
+    crumbled = "flying";
+    await pieces;
+    crumbled = "gone";
+  }
+  // The receiver didn't take it: the row comes back.
+  const backupPending = $derived(safety?.pending != null);
+  $effect(() => {
+    if (crumbled !== "gone" || !backup || backupPending) return;
+    const timer = window.setTimeout(() => (crumbled = null), 500);
+    return () => window.clearTimeout(timer);
+  });
   /** The microphone is in use: shown in full brightness. */
   const inUse = $derived(linked || heard || jackMode);
-  const powerLight = $derived<Light>(!snapshot.receiver ? null : snapshot.receiver.switchedOff ? "red" : "green");
-  const unit1Light = $derived<Light>(!on ? null : linked || heard ? "green" : tx1?.connected === false ? "yellow" : null);
-  const unit2Light = $derived<Light>(on && tx2?.connected === true ? "green" : null);
+  /** Green in mono (also with the safety track), cyan in stereo, dark when off. */
+  const statusLight = $derived<Light>(!on ? "dark" : byId(snapshot.deviceSettings, "stereo")?.value === "stereo" ? "cyan" : "green");
+  const linkLight = $derived<Light>(byId(snapshot.deviceSettings, "noise-cancel-power")?.value === "on" ? "yellow" : "green");
+  const searching = $derived(on && tx1?.connected === false && tx2?.connected !== true);
+  /** Once one microphone is linked, the other lamp blinks five more times. */
+  const BLINK_MS = 600;
+  let lingering = $state(false);
+  let searched = false;
+  $effect(() => {
+    const found = searched && !searching && on;
+    searched = searching;
+    if (!found) return;
+    lingering = true;
+    const timer = window.setTimeout(() => (lingering = false), 5 * BLINK_MS);
+    return () => {
+      window.clearTimeout(timer);
+      lingering = false;
+    };
+  });
+  const lampLight = (mine: boolean): Light => (!on ? null : mine ? linkLight : searching || lingering ? "search" : null);
+  const unit1Light = $derived(lampLight(linked || heard));
+  const unit2Light = $derived(lampLight(tx2?.connected === true));
   const txLight = $derived<Light>(!on ? "dark" : linked || heard ? (muted ? "red" : "green") : tx1?.connected === false ? "yellow" : "dark");
 
   /** Where the lights sit on the built-in pictures, in % of the picture. */
   const BUILTIN_LEDS: LedLayout = {
     // Printed by src-tauri/icons/make_device_pictures.py.
-    receiver: { unit1: [74.7, 12.5, 2.2, 7.6], unit2: [64.9, 12.6, 2.2, 7.6], button: [96.1, 61.4] },
+    // The button to switch it on is on the side below the dial, the status
+    // light on the back edge. Neither can be seen from here.
+    receiver: { button: [8.9, 46], power: [52.2, 0.5] },
   };
+  /** Its lamps, exactly the pixels of the lit one: [left, top, width, height]
+   *  in % of the picture. */
+  const LAMPS = [[72.46, 7.09, 4.48, 10.46], [62.8, 7.32, 4.48, 10.46]];
   /** Its light ring, cut from the same original: [left, top, width, height]
    *  in % of the picture. One of the colours shows. */
   const RING = [33.29, 50, 66.08, 50];
   const RINGS: [Light, string][] = [["green", ringGreen], ["red", ringRed], ["yellow", ringYellow]];
+  const gain = $derived(on ? (snapshot.receiver?.gainDialDb ?? 0) : 0);
+  /** Where the dial stands: it stays there while the receiver is off. */
+  let dial = $state<number | null>(null);
+  $effect.pre(() => {
+    const db = snapshot.receiver?.gainDialDb;
+    if (db != null) dial = db;
+  });
+  /** Stays while the label fades out. */
+  let gainShown = $state(0);
+  $effect(() => {
+    if (gain !== 0) gainShown = gain;
+  });
   /** The ring found in an own picture. */
   let ownRing = $state<Ring | null>(null);
   /** Middle and inner edge of the built-in one, measured like an own picture's (`findRing`). */
@@ -161,6 +233,9 @@
   const ring = $derived(images.transmitter ? ownRing : BUILTIN_RING);
   // Own pictures only get lights where leds.json places them.
   const rxLeds = $derived(images.receiver ? images.leds?.receiver : BUILTIN_LEDS.receiver);
+  /** Own picture without a place for the button: at its left edge, where it is
+   *  on the usual view of the receiver. */
+  const OWN_BUTTON = [13, 50];
   const txLeds = $derived(images.transmitter ? images.leds?.transmitter : null);
 
   // The microphone's own picture shows its light lit: muted, a layer with just
@@ -233,13 +308,20 @@
   {/if}
 {/snippet}
 
+<!-- What takes the tick's place while there is nothing to tick off. -->
+{#snippet waiting(level: string)}
+  <span class="ok-dot waiting {level}" aria-hidden="true"></span>
+{/snippet}
+
 <section class="stage level-{verdict.level}">
-  <div class="status">
+  <!-- Receiver off: only the note counts, the rest makes room for it. -->
+  <div class="status" class:blank={off}>
     <p class="kicker">{t("Dein", "Your")} {snapshot.receiver?.name ?? "DJI Mic Mini"}</p>
     <h1 class:long={verdict.title.length > 15} aria-live="polite">{verdict.title}</h1>
 
     <ul class="units" bind:this={unitsEl}>
       <li>
+        {#if !jackMode && mark(usb) === "ok"}{@render working(usb?.value)}{:else}{@render waiting(jackMode ? "ok" : mark(usb))}{/if}
         <span class="name">{t("Empfänger", "Receiver")}</span>
         {#if jackMode && snapshot.jack}
           <!-- Hover names the socket, a click moves to the next plugged one. -->
@@ -255,28 +337,32 @@
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v5M6 6.5h4v3.2a2 2 0 0 1-4 0zM8 11.7v2.8" /></svg>
             <span>{t("Klinke", "Jack")}</span><span class="where">&nbsp;{snapshot.jack.label}</span>
           </button>
-        {:else if off}
-          <span class="pill warn power-pill" title={usb?.hint ?? undefined}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8v5.4M4.6 4.2a5 5 0 1 0 6.8 0" /></svg>
-            {t("Aus · bitte einschalten", "Off · please switch on")}
-          </span>
-        {:else if mark(usb) === "ok"}
-          {@render working(usb?.value)}
-        {:else}
+        {:else if mark(usb) !== "ok"}
           <span class="pill {mark(usb)}">{usb?.value ?? t("Prüfe …", "Checking …")}</span>
         {/if}
       </li>
       <!-- Only transmitter 1 for now: most people use one microphone. -->
       {#each snapshot.transmitters.filter((x) => x.unit === 1) as tx (tx.unit)}
+        {@const about = jackMode
+          ? undefined
+          : tx.connected === true
+            ? tx.battery ? t(`Verbunden · Akku ${tx.battery.label}`, `Connected · battery ${tx.battery.label}`) : t("Verbunden", "Connected")
+            : heard && !muted
+              ? t("Ton kommt an. Akku und Funkstatus sind hier nicht sichtbar.", "Sound arrives. Battery and radio status are not visible here.")
+              : undefined}
         <li class:dim={!inUse}>
+          {#if !jackMode && (tx.connected === true || heard)}
+            {@render working(about)}
+          {:else}
+            {@render waiting(jackMode ? "ok" : "pending")}
+          {/if}
           <span class="name">{tx.unit === 1 ? t("Mikrofon", "Microphone") : `${t("Mikrofon", "Microphone")} ${tx.unit}`}</span>
           {#if jackMode}
             <!-- Battery and radio state only come over USB-C. -->
             <UsbLock chip />
           {:else if tx.connected === true}
             <!-- The battery only shows once it matters (half or less) or while
-                 charging; otherwise a tick says the microphone is connected. -->
-            {#if muted}{@render working(t("Verbunden", "Connected"))}{/if}
+                 charging. -->
             {#if tx.battery && (tx.charging === true || tx.battery.gauge >= 4)}
               {@const at = Math.min(tx.battery.bars, 5)}
               <span
@@ -299,8 +385,6 @@
                   ></span>
                 {/each}
               </span>
-            {:else if !tx.charging && !muted}
-              {@render working(tx.battery ? t(`Verbunden · Akku ${tx.battery.label}`, `Connected · battery ${tx.battery.label}`) : t("Verbunden", "Connected"))}
             {/if}
             {#if tx.charging}
               <svg class="bolt beat" viewBox="0 0 16 16" aria-label={t("lädt", "charging")}>
@@ -309,9 +393,7 @@
               </svg>
             {/if}
           {:else if heard}
-            {@render working(muted ? undefined : t("Ton kommt an. Akku und Funkstatus sind hier nicht sichtbar.", "Sound arrives. Battery and radio status are not visible here."))}
-          {:else if off}
-            <span class="pill" title={t("Der Empfänger meldet sich erst, wenn er eingeschaltet ist", "The receiver only reports once it is switched on")}>{t("Erst Empfänger einschalten", "Switch on the receiver first")}</span>
+            <!-- The tick says it all. -->
           {:else if tx.connected === false}
             <span class="pill">{t("Nicht verbunden", "Not connected")}</span>
           {:else}
@@ -319,6 +401,26 @@
           {/if}
         </li>
       {/each}
+      <!-- Only while it is switched on in the settings. -->
+      {#if backup || crumbled === "flying"}
+        <li class="backup" class:crumbled={crumbled !== null} inert={crumbled !== null} bind:this={backupRow} transition:slide={{ duration: 300 }} onoutroend={() => (crumbled = null)}>
+          <!-- The two strokes of the tick (or the pause sign) move into an X. -->
+          <button
+            class="ok-dot off-switch"
+            class:paused={muted}
+            aria-label={t("Klicken: Backup-Aufnahme ausschalten", "Click: switch off backup recording")}
+            title={t("Klicken: Backup-Aufnahme ausschalten", "Click: switch off backup recording")}
+            onclick={endBackup}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path class="down" pathLength="100" d="M4.8 4.8L11.2 11.2" />
+              <path class="up" pathLength="100" d="M4.8 11.2L11.2 4.8" />
+            </svg>
+          </button>
+          <span class="name" title={t("Backup-Aufnahme ist an: zweite, leisere Spur zur Sicherheit", "Backup recording is on: a second, quieter track to be safe")}>Backup</span>
+          {#if backupError && crumbled === null}<span class="pill error" title={backupError}>{t("Nicht übernommen", "Not applied")}</span>{/if}
+        </li>
+      {/if}
     </ul>
   </div>
 
@@ -412,20 +514,46 @@
           alt=""
           onload={(e) => (rxRatio = ratioOf(e.currentTarget))}
         />
+        {#if !images.receiver}
+          <Dial gain={dial ?? 0} />
+          {#each [unit1Light, unit2Light] as light, i (i)}
+            {#each [["yellow", lampYellow], ["green", lampGreen]] as [colour, src] (colour)}
+              <img
+                class="lamp {colour}"
+                class:shown={light === colour || (light === "search" && colour === "green")}
+                class:search={light === "search"}
+                {src}
+                alt=""
+                style:left="{LAMPS[i][0]}%"
+                style:top="{LAMPS[i][1]}%"
+                style:width="{LAMPS[i][2]}%"
+                style:height="{LAMPS[i][3]}%"
+              />
+            {/each}
+          {/each}
+          <!-- The status light itself is out of sight; its light rises behind the edge. -->
+          <span class="aura {statusLight}" style:left="{BUILTIN_LEDS.receiver!.power![0]}%" style:top="{BUILTIN_LEDS.receiver!.power![1]}%"></span>
+        {/if}
+        <!-- An own picture can't turn its dial. -->
+        {#if images.receiver}
+          <span class="gain num" class:shown={gain !== 0} aria-hidden={gain === 0} title={t("Verstärkung, am Drehrad des Empfängers eingestellt", "Gain, set with the dial on the receiver")}>{signed(gainShown)} dB</span>
+        {/if}
         {#if rxRatio}
-          {@render led(rxLeds?.power, powerLight, "power")}
+          {#if images.receiver}{@render led(rxLeds?.power, snapshot.receiver ? statusLight : null, "power")}{/if}
           {@render led(rxLeds?.unit1, unit1Light, "unit")}
           {@render led(rxLeds?.unit2, unit2Light, "unit")}
-          {#if off && rxLeds?.button}
-            {@const [bx, by] = rxLeds.button}
-            <!-- Scribbled note: an arrow from free space above onto the button. -->
+          {#if off}
+            {@const [bx, by] = rxLeds?.button ?? OWN_BUTTON}
+            <!-- Scribbled note where the status was, its arrow onto the button. -->
             <span class="press" style:left="{bx}%" style:top="{by}%"></span>
             <div class="note" style:left="{bx}%" style:top="{by}%">
-              <svg class="arrow" viewBox="0 0 120 110" aria-hidden="true">
-                <path class="line" d="M98 8 C 112 40, 86 70, 22 92" />
-                <path class="head" d="M38 80 L 20 93 L 41 99" />
+              <svg class="arrow" viewBox="0 0 120 70" aria-hidden="true">
+                <path class="line" d="M6 40 C 34 66, 74 62, 112 22" />
+                <path class="head" d="M92 23 L 113 20 L 112 42" />
               </svg>
-              <span class="scribble">{t("5 Sek. halten", "Hold 5 s")}<br />{t("zum Einschalten", "to switch on")}</span>
+              <span class="scribble"
+                >{t("Drück den Knopf,", "Press the button")}<br />{t("um den Empfänger", "to start")}<br />{t("zu starten", "the receiver")}<small>{t("2 Sekunden halten", "hold for 2 seconds")}</small></span
+              >
             </div>
           {/if}
         {/if}
@@ -451,9 +579,13 @@
     background: linear-gradient(90deg, var(--surface) 0%, var(--surface) 14%, #08090b 38%, #000 56%) !important;
     overflow: hidden;
   }
+  /* The title stays where it is; the rows below it come and go. With two of
+     them the block sits in the middle. */
   .status {
     position: relative;
     z-index: 2;
+    align-self: start;
+    padding-top: 44px;
   }
   .level-ok { --tone: var(--ok); }
   .level-warn { --tone: var(--warn); }
@@ -565,12 +697,27 @@
     opacity: 1;
   }
   .ok-dot {
+    flex: none;
     display: grid;
     place-items: center;
     width: 22px;
     height: 22px;
     border-radius: 50%;
     background: var(--ok);
+  }
+  /* A device that is off or not connected: the words say why. */
+  .ok-dot.waiting {
+    background: none;
+    box-shadow: inset 0 0 0 2px var(--line-2);
+  }
+  .waiting.ok {
+    box-shadow: inset 0 0 0 2px var(--ok);
+  }
+  .waiting.warn {
+    box-shadow: inset 0 0 0 2px var(--warn);
+  }
+  .waiting.error {
+    box-shadow: inset 0 0 0 2px var(--error);
   }
   .ok-dot svg {
     width: 14px;
@@ -586,6 +733,68 @@
   }
   .paused svg {
     stroke-width: 2.6;
+  }
+  .off-switch {
+    position: relative;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+    transition: background 180ms, box-shadow 180ms, transform 180ms;
+  }
+  /* Easier to hit than it looks. */
+  .off-switch::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+  }
+  .off-switch path {
+    transform-origin: 8px 8px;
+    transition: transform 240ms cubic-bezier(0.3, 1.3, 0.5, 1), stroke-dasharray 240ms, stroke-dashoffset 240ms;
+  }
+  .off-switch .down {
+    transform: translate(-4.6px, -0.1px) rotate(0deg);
+    stroke-dasharray: 40.6 200;
+    stroke-dashoffset: -59.4;
+  }
+  .off-switch .up {
+    transform: translate(1.8px, -0.1px) rotate(0deg);
+    stroke-dasharray: 86 200;
+    stroke-dashoffset: 0;
+  }
+  .off-switch.paused .down {
+    transform: translate(-2.2px, 0) rotate(45deg);
+    stroke-dasharray: 75 200;
+    stroke-dashoffset: -12.5;
+  }
+  .off-switch.paused .up {
+    transform: translate(2.2px, 0) rotate(-45deg);
+    stroke-dasharray: 75 200;
+    stroke-dashoffset: -12.5;
+  }
+  /* On the row: something can be done here. On the mark: what. */
+  .backup:hover .off-switch {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent);
+  }
+  .backup:hover .off-switch.paused,
+  .backup .off-switch:is(:hover, :focus-visible) {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--error) 26%, transparent);
+  }
+  .backup .off-switch:is(:hover, :focus-visible) {
+    background: var(--error);
+    transform: scale(1.12);
+  }
+  .backup .off-switch:is(:hover, :focus-visible) path {
+    transform: translate(0, 0) rotate(0deg);
+    stroke-dasharray: 100 200;
+    stroke-dashoffset: 0;
+  }
+  .backup .name {
+    transition: opacity 250ms;
+  }
+  .backup.crumbled .off-switch,
+  .backup.crumbled .name {
+    opacity: 0;
+    transition: none;
   }
   .pill {
     font-size: 13px;
@@ -703,6 +912,17 @@
   .status {
     grid-column: 1;
   }
+  .kicker,
+  .status h1,
+  .units {
+    transition: opacity 300ms, visibility 300ms;
+  }
+  .blank .kicker,
+  .blank h1,
+  .blank .units {
+    opacity: 0;
+    visibility: hidden;
+  }
   .devices {
     position: absolute;
     inset: 0 0 0 36%;
@@ -721,28 +941,7 @@
     filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.35));
     transition: opacity 400ms, filter 400ms;
   }
-  .power-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 700;
-    animation: nudge 2.2s ease-in-out infinite;
-  }
-  .power-pill svg {
-    width: 13px;
-    height: 13px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-  }
-
-  @keyframes nudge {
-    50% {
-      opacity: 0.55;
-    }
-  }
-  /* Receiver off: the note must reach over the microphone picture. */
+  /* Receiver off: the note must reach over the status column. */
   .booting .rx {
     z-index: 3;
   }
@@ -768,7 +967,7 @@
       opacity: 0;
     }
   }
-  /* The note's corner sits on the button; arrow and text rise above it. */
+  /* The note's corner sits on the button; arrow and text lie left of it. */
   .note {
     position: absolute;
     z-index: 3;
@@ -776,15 +975,15 @@
     height: 0;
     pointer-events: none;
     /* Undo most of the receiver's tilt so the writing stays easy to read. */
-    transform: rotate(6deg);
+    transform: rotate(7deg);
     transform-origin: 0 0;
   }
   .arrow {
     position: absolute;
-    left: 4px;
-    bottom: 4px;
-    width: 90px;
-    height: 78px;
+    right: 14px;
+    top: -18px;
+    width: 104px;
+    height: 61px;
     fill: none;
     stroke: var(--warn);
     stroke-width: 3.2;
@@ -795,26 +994,34 @@
   .arrow .line {
     stroke-dasharray: 160;
     stroke-dashoffset: 160;
-    animation: draw 700ms 150ms ease-out forwards;
+    animation: draw 700ms 450ms ease-out forwards;
   }
   .arrow .head {
     opacity: 0;
-    animation: show 200ms 820ms ease-out forwards;
+    animation: show 200ms 1120ms ease-out forwards;
   }
   .scribble {
     position: absolute;
-    left: 62px;
-    bottom: 70px;
+    right: 128px;
+    top: 0;
+    translate: 0 -58%;
+    text-align: left;
     font-family: "Caveat", "Segoe Print", "Comic Sans MS", cursive;
-    font-size: 27px;
+    font-size: 40px;
     font-weight: 600;
-    line-height: 0.95;
+    line-height: 0.92;
     white-space: nowrap;
     color: var(--warn);
     text-shadow: 0 0 8px #000, 0 0 2px #000;
-    transform: rotate(-4deg);
+    transform: rotate(-3deg);
     opacity: 0;
-    animation: show 300ms 500ms ease-out forwards;
+    animation: show 300ms 150ms ease-out forwards;
+  }
+  .scribble small {
+    display: block;
+    margin-top: 10px;
+    font-size: 25px;
+    opacity: 0.75;
   }
   @keyframes draw {
     to {
@@ -831,14 +1038,18 @@
     opacity: 0.45;
     filter: grayscale(1);
   }
-  /* Muting runs around the ring: red replaces green clockwise from the top,
-     and green comes back the same way. */
+  /* Muting runs around the ring: red replaces green clockwise from the top of
+     the microphone, which is tilted, and green comes back the same way. */
   @property --sweep {
     syntax: "<angle>";
     inherits: true;
     initial-value: 0deg;
   }
   .txwrap .pic {
+    /* The waveform leans a touch more than the microphone, which looks
+       straighter; muting starts a little further round. */
+    --lean: 2deg;
+    --start: 4deg;
     --sweep: 0deg;
     transition: --sweep 620ms cubic-bezier(0.45, 0.05, 0.25, 1);
   }
@@ -849,7 +1060,7 @@
     position: absolute;
     inset: 0;
     filter: none;
-    mask-image: conic-gradient(from -11deg at var(--ring-x) var(--ring-y), #000 var(--sweep), transparent var(--sweep));
+    mask-image: conic-gradient(from var(--start) at var(--ring-x) var(--ring-y), #000 var(--sweep), transparent var(--sweep));
   }
   .tx.redlight.off {
     opacity: 0.45;
@@ -860,7 +1071,7 @@
     z-index: 1;
     aspect-ratio: 1;
     padding: 1.6%;
-    transform: translate(-50%, -50%);
+    transform: translate(-50%, -50%) rotate(var(--lean));
     border-radius: 50%;
     overflow: hidden;
     color: #45ee62;
@@ -923,6 +1134,29 @@
   img.glow.shown {
     opacity: 1;
   }
+  /* Above the dial, turned back against the receiver's tilt. */
+  .gain {
+    position: absolute;
+    z-index: 2;
+    left: 9%;
+    top: -11%;
+    padding: 2px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line-2);
+    background: var(--surface);
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+    color: var(--text);
+    transform: translate(-50%, -50%) rotate(9deg);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 300ms, visibility 300ms;
+  }
+  .gain.shown {
+    opacity: 1;
+    visibility: visible;
+  }
   /* Green and red share the ring while the change runs around it. Both stay
      visible; the sweep decides which part belongs to whom. The ring picture
      is a cut-out of the device picture, so its middle is counted inside it. */
@@ -932,18 +1166,57 @@
   }
   .live img.glow.green {
     opacity: 1;
-    mask-image: conic-gradient(from -11deg at var(--at), transparent var(--sweep), #000 var(--sweep));
+    mask-image: conic-gradient(from var(--start) at var(--at), transparent var(--sweep), #000 var(--sweep));
   }
   .live img.glow.red {
     opacity: 1;
-    mask-image: conic-gradient(from -11deg at var(--at), #000 var(--sweep), transparent var(--sweep));
+    mask-image: conic-gradient(from var(--start) at var(--at), #000 var(--sweep), transparent var(--sweep));
   }
   img.glow.yellow.shown {
     animation: led-blink 1.1s ease-in-out infinite;
   }
-  /* The green of the lit lamp on the original. */
-  .rx.builtin .led.green {
+  /* The receiver's own lamps, lit. */
+  img.lamp {
+    position: absolute;
+    object-fit: fill;
+    opacity: 0;
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--c) 70%, transparent)) drop-shadow(0 0 9px color-mix(in srgb, var(--c) 45%, transparent));
+    transition: opacity 300ms;
     --c: #22f02c;
+  }
+  img.lamp.yellow {
+    --c: #ffb700;
+  }
+  img.lamp.shown {
+    opacity: 1;
+  }
+  img.lamp.shown.search,
+  .led.search {
+    animation: led-blink 0.6s ease-in-out infinite;
+  }
+  .led.cyan {
+    --c: #2fe3e3;
+  }
+  /* Light from a lamp on the back edge: a glow behind the receiver, which is
+     brightest where it meets the edge. */
+  .aura {
+    position: absolute;
+    z-index: -1;
+    width: 112px;
+    height: 30px;
+    transform: translate(-50%, -50%) rotate(-1deg);
+    background:
+      radial-gradient(closest-side, color-mix(in srgb, var(--c) 75%, transparent) 0%, transparent 100%) 50% 50% / 40px 9px no-repeat,
+      radial-gradient(closest-side, color-mix(in srgb, var(--c) 42%, transparent) 0%, color-mix(in srgb, var(--c) 13%, transparent) 50%, transparent 100%);
+    transition: opacity 400ms;
+    pointer-events: none;
+    --c: #22f02c;
+  }
+  .aura.cyan {
+    --c: #2fe3e3;
+  }
+  .aura.dark {
+    opacity: 0;
   }
   .led.red {
     --c: var(--error);
@@ -966,7 +1239,8 @@
       opacity: 0.12;
     }
   }
-  .absent img:not(.glow) {
+  .absent img:not(.glow, .lamp),
+  .absent :global(canvas.ready) {
     opacity: 0.25;
     filter: grayscale(1);
   }

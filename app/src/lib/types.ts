@@ -96,11 +96,14 @@ export interface SourceRef {
 
 export type SignalStatus = "unknown" | "present" | "silent";
 
+export type LoudnessClass = "silence" | "veryQuiet" | "quiet" | "speech" | "loud" | "veryLoud";
+
 export interface SignalView {
   status: SignalStatus;
   peakDbfs: number | null;
   loudnessDbfs: number | null;
   loudness: string | null;
+  loudnessClass?: LoudnessClass | null;
   silentForMs: number | null;
   clippedRecently: boolean;
 }

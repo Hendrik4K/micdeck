@@ -6,7 +6,7 @@
 
 <p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11"> <img src="https://img.shields.io/github/v/release/Hendrik4K/micdeck?label=Version&color=2fd27a" alt="Version"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Cloud: keine"> <img src="https://img.shields.io/badge/Lizenz-MIT%20%7C%20Apache--2.0-555" alt="Lizenz"></p>
 
-<p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Maus auf das MicDeck-Symbol im Panel, Menü mit Pegel, Klick öffnet MicDeck, Rauschminderung einschalten, Einstellungen öffnen"></p>
+<p align="center"><img src="docs/screenshots/ablauf-de.webp" width="820" alt="MicDeck in Kürze: Grün heißt einsatzbereit, ein Klick schaltet stumm, das Drehrad des Empfängers wird mitgezeigt, Backup-Aufnahme einschalten und auf der Startseite mit einem Klick wieder ausschalten"></p>
 
 DJI hat für das Mic Mini keine Desktop-App. MicDeck füllt die Lücke: Es liest den Empfänger über USB, schaut in PipeWire nach, ob der Ton wirklich ankommt, und fasst alles zu einer Ampel zusammen. Grün heißt: Reden, es läuft. Dazu schaltest du Rauschminderung, Mono/Stereo und Co. wie in der DJI-App, nur eben am PC.
 
@@ -18,7 +18,7 @@ DJI hat für das Mic Mini keine Desktop-App. MicDeck füllt die Lücke: Es liest
 
 <p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-Setup-x64.exe"><img src="docs/badges/download-windows-de.svg" height="64" alt="Download für Windows 11 – kostenlos, ohne Adminrechte"></a></p>
 
-> Diese Seite beschreibt den aktuellen Quellcode, Version 26.12.28 (Jahr, Monat, Tag). Der Download kann etwas älter sein: Das Versions-Schild oben zeigt, was du bekommst.
+> Diese Seite beschreibt den aktuellen Quellcode, Version 26.12.28.7 (Jahr, Monat, Tag). Der Download kann etwas älter sein: Das Versions-Schild oben zeigt, was du bekommst.
 
 <details>
 <summary><b>🚀 Schnellstart</b></summary>
@@ -76,13 +76,13 @@ Ohne das Paket `clang` findet libclang beim Bauen der PipeWire-Anbindung seine e
 - **Ampel auf einen Blick**<br>Grün (einsatzbereit), Gelb (verbunden, aber z. B. stumm, kein Ton oder nicht das Standard-Mikrofon), Rot (nicht verbunden). Zu jedem Zustand gibt es eine Prüfliste und einen konkreten Tipp.
 - **Menü im Panel, wenn du drüberfährst**<br>Unter Cinnamon geht beim Drüberfahren ein Menü auf: Status, Live-Pegel, Stummschalten und die wichtigsten Schalter. Ein Klick aufs Symbol öffnet MicDeck. Nimmt gerade ein Programm auf, pulsiert das Symbol.
 - **Geräteeinstellungen wie in der DJI-App**<br>Rauschminderung (an/aus, Einfach/Stark), Mono/Stereo, Backup-Aufnahme, Hochpassfilter, Clipping-Kontrolle, automatische Abschaltung, Empfänger mit der Kamera ein- und ausschalten, Sendertaste, Mikrofon-LED. Eine Änderung zählt erst, wenn der Empfänger sie bestätigt **und** den neuen Wert zurückmeldet.
-- **Live-Pegel**<br>In dBFS, mit Übersteuerungsanzeige und Lautstärke in Worten („Flüsterleise“ … „Sehr laut“). Ein Klick auf einen Wert zeigt stattdessen 0 bis 100 %. Gemessen wird nur im Arbeitsspeicher, solange eine Anzeige sichtbar ist.
+- **Live-Pegel**<br>In dBFS, mit Übersteuerungsanzeige und Lautstärke in Worten („Flüsterleise“ … „Sehr laut“). Ein Klick auf einen Wert zeigt stattdessen 0 bis 100 %, auch in der Karte über dem Symbol in der Taskleiste. Gemessen wird nur im Arbeitsspeicher, solange eine Anzeige sichtbar ist.
 - **Großer Stumm-Knopf**<br>Schaltet den Schalter im Empfänger selbst um. Dann kommt bei keinem Programm mehr Ton an. Hebt ein anderes Programm die Stummschaltung auf, warnt MicDeck. Unter Windows geht es auch mit der Taste seitlich am Mikrofon: einmal kurz tippen, und ein kurzer Ton sagt dir, ob du stumm oder wieder an bist (beides auf der Seite „App“ abschaltbar).
 - **Andere Programme leiser, wenn jemand spricht (Windows)**<br>Spricht jemand in Discord, Teams oder Zoom oder antwortet Claude, werden Musik, Videos und Spiele leiser und kommen danach auf ihre alte Lautstärke zurück. Wie weit, stellst du auf der Seite „App“ ein; ab Werk ist es aus. Läuft [Kopfhörerpegel](https://github.com/Hendrik4K/Kopfhoererpegel), das dasselbe kann, hat es Vorrang, und MicDeck rührt keine Lautstärke an.
 - **Mikrofontest**<br>Einfach reden: MicDeck nimmt auf, bis du eine kurze Pause machst, und spielt es dir vor. Nichts wird gespeichert.
 - **Ladecase-Tricks**<br>Zeigt „lädt“, wenn der Sender im Case liegt. Optional: Im Case stumm schalten. Und experimentell: Sender raus startet das Diktat in der Claude-App, Sender rein schickt die Nachricht ab.
 - **Einstecken, abziehen, wieder einstecken**<br>Alles im laufenden Betrieb, ohne Neustart.
-- **Eigene Gerätebilder**<br>MicDeck bringt Bilder von Empfänger und Sender mit (KI-generiert, ohne Logos). Bleib etwa 5 Sekunden mit der Maus auf einem Gerät, bis sich der Kreis schließt, dann „PNG hochladen“ klicken und dein eigenes Foto einsetzen. „Standard“ holt das mitgelieferte Bild zurück.
+- **Eigene Gerätebilder**<br>MicDeck bringt Bilder von Empfänger und Sender mit (KI-generiert, ohne Logos). Schalte auf der Seite „App“ „Eigene Bilder hochladen“ ein, bleib etwa 5 Sekunden mit der Maus auf einem Gerät, bis sich der Kreis schließt, dann „PNG hochladen“ klicken und dein eigenes Foto einsetzen. „Standard“ holt das mitgelieferte Bild zurück. Im mitgelieferten Bild dreht sich das Rad des Empfängers mit, der eingestellte Wert wird orange (über einem eigenen Bild steht er daneben), und die Lämpchen zeigen, was am Empfänger leuchtet: grün verbunden, gelb mit Rauschminderung, grün blinkend ohne Mikrofon; der Schein am oberen Rand steht für Mono (grün) oder Stereo (türkis).
 
 <ins>Warum es das gibt:</ins> DJI liefert keine Linux-App, und die vorhandenen Community-Tools ([DJI-Mic-Control](https://github.com/ShadowBitBasher/DJI-Mic-Control), [dji-mic-mo](https://github.com/usokawa/dji-mic-mo)) sprechen zwar mit dem Empfänger, prüfen aber nicht den Teil, der unter Linux meistens hakt: ob der Ton wirklich bei PipeWire ankommt.
 
@@ -91,7 +91,7 @@ Ohne das Paket `clang` findet libclang beim Bauen der PipeWire-Anbindung seine e
 <details>
 <summary><b>📷 Mehr Bilder</b></summary>
 
-<p align="center"><img src="docs/screenshots/ablauf-seiten.webp" width="820" alt="Rundgang durch die Seiten MicDeck, Diagnose und App"></p>
+<p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Maus auf das MicDeck-Symbol im Panel, Menü mit Pegel, Klick öffnet MicDeck, Rauschminderung einschalten, Einstellungen öffnen"></p>
 
 <p align="center"><img src="docs/screenshots/ablauf-bild.webp" width="820" alt="Maus 5 Sekunden auf dem Empfänger: der Kreis schließt sich, PNG hochladen setzt ein eigenes Bild ein, Standard holt das mitgelieferte zurück"></p>
 
@@ -101,7 +101,7 @@ Ohne das Paket `clang` findet libclang beim Bauen der PipeWire-Anbindung seine e
 | **Empfänger an, kein Sender** | **Nicht verbunden** |
 | ![Kein Sender](docs/screenshots/no-transmitter.png) | ![Nicht verbunden](docs/screenshots/unplugged.png) |
 
-*Alle Bilder und Animationen zeigen Demo-Daten aus der Browser-Vorschau, keine echten Messwerte. Desktop und Panel in der ersten Animation sind nachgestellt.*
+*Alle Bilder und Animationen zeigen Demo-Daten aus der Browser-Vorschau, keine echten Messwerte. Desktop und Panel in der Animation mit dem Panel-Symbol sind nachgestellt, sie zeigt noch eine ältere Fassung.*
 
 </details>
 
@@ -215,7 +215,7 @@ MicDeck läuft unter Windows 11 mit demselben Fenster und einem Symbol im Infobe
 - Funkverbindung, Akku und die Geräteeinstellungen (Rauschminderung, Hochpassfilter, …), nach einem Klick in der Karte „Einrichtung“
 - den DJI-Eingang finden, ihn per Knopf zum Standard-Mikrofon machen und anzeigen, welche Programme gerade aufnehmen
 - stummschalten, Pegel anzeigen und den Mikrofontest
-- Symbol in der Taskleiste: Maus darauf zeigt eine Karte mit dem Mikrofonpegel, Linksklick zeigt das Fenster, Rechtsklick öffnet ein Menü mit Stummschalten, Eingangswahl und Beenden; ein Klick auf die Version oben darin sucht nach Updates
+- Symbol in der Taskleiste: Maus darauf zeigt eine Karte mit Mikrofonpegel, Lautstärke in Worten und kurz dem Akku, Linksklick zeigt das Fenster, Rechtsklick öffnet ein Menü mit Stummschalten, Eingangswahl und Beenden; ein Klick auf die Version oben darin sucht nach Updates
 
 **Akku, Funk und Einstellungen:** Sie laufen über eine Steuer-Schnittstelle des Empfängers, für die Windows von selbst keinen Treiber lädt. Die Karte „Einrichtung“ auf der ersten Seite erledigt das mit einem Klick: Sie setzt den WinUSB-Treiber, den Windows schon mitbringt, auf genau diese eine Schnittstelle, heruntergeladen wird nichts. Windows fragt einmal nach Administratorrechten. Ton und Tasten behalten ihre Treiber; MicDeck prüft das danach und nimmt die Änderung zurück, wenn etwas nicht stimmt. Solange ein Programm aufnimmt, startet es nicht. Rückgängig machst du es so: MicDeck beenden, dann in der PowerShell:
 

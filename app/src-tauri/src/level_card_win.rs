@@ -12,7 +12,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
-use micdeck_core::{LevelFrame, SignalStatus, Snapshot};
+use micdeck_core::level::LoudnessClass;
+use micdeck_core::{BatteryView, LevelFrame, SignalStatus, Snapshot};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -211,17 +212,30 @@ struct CardState {
     muted: bool,
     silent: bool,
     clipped: bool,
+    /// The word of the audio monitor, and which one it is.
+    loudness: Option<&'static str>,
+    loudness_class: Option<LoudnessClass>,
+    /// Of the first linked microphone.
+    battery: Option<BatteryView>,
     lang: &'static str,
 }
 
 impl CardState {
     fn of(snapshot: &Snapshot) -> Self {
         let source = snapshot.audio.source.as_ref();
+        let signal = &snapshot.audio.signal;
         Self {
             connected: source.is_some(),
             muted: source.is_some_and(|s| s.muted == Some(true)),
-            silent: snapshot.audio.signal.status == SignalStatus::Silent,
-            clipped: snapshot.audio.signal.clipped_recently,
+            silent: signal.status == SignalStatus::Silent,
+            clipped: signal.clipped_recently,
+            loudness: signal.loudness,
+            loudness_class: signal.loudness_class,
+            battery: snapshot
+                .transmitters
+                .iter()
+                .find(|x| x.connected == Some(true) && x.battery.is_some())
+                .and_then(|x| x.battery.clone().map(|b| BatteryView { charging: b.charging || x.charging == Some(true), ..b })),
             lang: micdeck_core::lang::tr("de", "en"),
         }
     }
@@ -337,6 +351,7 @@ fn run(app: &AppHandle) -> tauri::Result<()> {
     loop {
         std::thread::sleep(TICK);
         tick += 1;
+        stay_on_top(hwnd);
         if tick.is_multiple_of(8)
             && let Some(rect) = crate::tray_rect(app)
         {
@@ -400,6 +415,10 @@ unsafe extern "system" {
     fn GetDC(hwnd: *mut c_void) -> *mut c_void;
     fn ReleaseDC(hwnd: *mut c_void, dc: *mut c_void) -> i32;
     fn SetWindowPos(hwnd: *mut c_void, after: *mut c_void, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
+    fn GetWindow(hwnd: *mut c_void, which: u32) -> *mut c_void;
+    fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+    fn GetWindowRect(hwnd: *mut c_void, rect: *mut [i32; 4]) -> i32;
+    fn GetClassNameW(hwnd: *mut c_void, name: *mut u16, len: i32) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -421,10 +440,60 @@ pub(crate) fn cursor() -> Option<(i32, i32)> {
 }
 
 const NO_ACTIVATE: u32 = 0x0010;
+const TOPMOST: isize = -1;
+
+/// Windows sometimes opens an empty tooltip for the icon: a small grey box on
+/// top of the card. The icon can't refuse it (Windows 11 ignores version 4 of
+/// the tray messages), so the card goes above whatever covers it.
+fn stay_on_top(hwnd: *mut c_void) {
+    const NO_SIZE_NO_MOVE: u32 = 0x0001 | 0x0002;
+    let Some(above) = covering(hwnd) else { return };
+    // Once per start is enough to see in the log what it was.
+    static NOTED: std::sync::Once = std::sync::Once::new();
+    NOTED.call_once(|| log::info!("level card was covered by {above}"));
+    // SAFETY: own window, as in `show`.
+    unsafe {
+        SetWindowPos(hwnd, TOPMOST as *mut c_void, 0, 0, 0, 0, NO_ACTIVATE | NO_SIZE_NO_MOVE);
+    }
+}
+
+/// Class and size of a visible window that lies over part of `hwnd`.
+fn covering(hwnd: *mut c_void) -> Option<String> {
+    const PREVIOUS: u32 = 3;
+    /// The order may change while it is read; never walk in circles.
+    const MOST: usize = 500;
+    let own = place_of(hwnd)?;
+    let mut above = hwnd;
+    for _ in 0..MOST {
+        // SAFETY: a handle that is gone only makes the call fail.
+        above = unsafe { GetWindow(above, PREVIOUS) };
+        if above.is_null() {
+            return None;
+        }
+        // SAFETY: as above.
+        if unsafe { IsWindowVisible(above) } == 0 {
+            continue;
+        }
+        let Some(at) = place_of(above) else { continue };
+        if at.left < own.right && own.left < at.right && at.top < own.bottom && own.top < at.bottom {
+            let mut name = [0u16; 64];
+            // SAFETY: `name` has room for the given length.
+            let len = unsafe { GetClassNameW(above, name.as_mut_ptr(), name.len() as i32) };
+            let name = String::from_utf16_lossy(&name[..usize::try_from(len).unwrap_or(0)]);
+            return Some(format!("{name} ({} × {} px)", at.right - at.left, at.bottom - at.top));
+        }
+    }
+    None
+}
+
+fn place_of(hwnd: *mut c_void) -> Option<Area> {
+    let mut at = [0; 4];
+    // SAFETY: `at` has the layout of RECT and outlives the call.
+    (unsafe { GetWindowRect(hwnd, &mut at) } != 0).then_some(Area { left: at[0], top: at[1], right: at[2], bottom: at[3] })
+}
 
 pub(crate) fn show(hwnd: *mut c_void, at: Area) {
     const SHOW_WINDOW: u32 = 0x0040;
-    const TOPMOST: isize = -1;
     // SAFETY: own window, which lives as long as the program.
     unsafe {
         SetWindowPos(hwnd, TOPMOST as *mut c_void, at.left, at.top, at.right - at.left, at.bottom - at.top, NO_ACTIVATE | SHOW_WINDOW);
@@ -500,6 +569,46 @@ mod tests {
         let start = Instant::now();
         let mut hover = Hover::new(place(ICON, WORK, 1.0), ICON);
         path.iter().map(|&(ms, x, y)| hover.step(start + Duration::from_millis(ms), (x, y), false)).collect()
+    }
+
+    /// Two real windows far outside the screen: the later one covers the
+    /// first, until the first goes above it.
+    #[test]
+    fn goes_above_what_covers_it() {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn CreateWindowExW(
+                ex: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32,
+                parent: *mut c_void, menu: *mut c_void, instance: *mut c_void, param: *const c_void,
+            ) -> *mut c_void;
+            fn DestroyWindow(hwnd: *mut c_void) -> i32;
+        }
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let window = |x: i32, w: i32, h: i32| {
+            // WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WS_POPUP | WS_VISIBLE
+            // SAFETY: a plain window of Windows' own class.
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    0x0800_0088, class.as_ptr(), std::ptr::null(), 0x9000_0000, x, -30_000, w, h,
+                    std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
+                )
+            };
+            assert!(!hwnd.is_null());
+            show(hwnd, Area { left: x, top: -30_000, right: x + w, bottom: -30_000 + h });
+            hwnd
+        };
+        let card = window(-30_000, 372, 132);
+        let beside = window(-29_000, 18, 15);
+        assert_eq!(covering(card), None);
+        let tip = window(-29_800, 18, 15);
+        assert_eq!(covering(card).as_deref(), Some("Static (18 × 15 px)"));
+        stay_on_top(card);
+        assert_eq!(covering(card), None);
+        assert!(covering(tip).is_some());
+        for hwnd in [card, beside, tip] {
+            // SAFETY: made above on this thread.
+            unsafe { DestroyWindow(hwnd) };
+        }
     }
 
     #[test]

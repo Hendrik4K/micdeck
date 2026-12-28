@@ -1,5 +1,7 @@
 <script lang="ts">
   import { IS_WINDOWS, OS_NAME, type AppSettingName, type AppSettings, type AudioView } from "../lib/types";
+  import type { WindowMode } from "../lib/api";
+  import Segmented from "../lib/ui/Segmented.svelte";
   import Slider from "../lib/ui/Slider.svelte";
   import Switch from "../lib/ui/Switch.svelte";
   import LangFlags from "../lib/LangFlags.svelte";
@@ -14,8 +16,10 @@
     onduck,
     onlanguage,
     oninput,
-    dynamic,
-    ondynamic,
+    windowMode,
+    onwindowmode,
+    ownPictures,
+    onownpictures,
   }: {
     settings: AppSettings | null;
     audio: AudioView;
@@ -28,10 +32,30 @@
     onduck: (amount: number) => void;
     onlanguage: (lang: Lang) => void;
     oninput: (nodeName: string) => Promise<void>;
-    /** The window takes the height of each page. */
-    dynamic: boolean;
-    ondynamic: (on: boolean) => void;
+    windowMode: WindowMode;
+    onwindowmode: (mode: WindowMode) => void;
+    /** Resting on a device picture offers to replace it. */
+    ownPictures: boolean;
+    onownpictures: (on: boolean) => void;
   } = $props();
+
+  const windowModes = $derived([
+    {
+      value: "small",
+      label: t("Klein", "Small"),
+      description: t("Das Fenster ist überall so groß wie die Startseite. Längere Seiten scrollen.", "The window is as large as the start page everywhere. Longer pages scroll."),
+    },
+    {
+      value: "fit",
+      label: t("Anpassen", "Fit"),
+      description: t("Das Fenster passt seine Höhe weich an jede Seite an.", "The window glides to the height of each page."),
+    },
+    {
+      value: "custom",
+      label: t("Eigene Größe", "Custom"),
+      description: t("Zieh das Fenster, wie du es haben willst. Breite und Höhe bleiben, auch beim nächsten Start.", "Pull the window to any size you like. Width and height stay, also after the next start."),
+    },
+  ]);
 
   let inputError = $state<string | null>(null);
   async function pickInput(e: Event) {
@@ -56,14 +80,6 @@
       description: t(
         "Sender 1 aus dem Ladecase nehmen startet das Diktat in der Claude-App. Zurücklegen beendet es und schickt die Nachricht ab.",
         "Taking transmitter 1 out of the charging case starts dictation in the Claude app. Putting it back ends it and sends the message.",
-      ),
-    },
-    {
-      id: "sideButtonMute",
-      label: t("Mit der Seitentaste stummschalten", "Mute with the side button"),
-      description: t(
-        "Ein kurzer Tipp auf die Taste seitlich am Mikrofon schaltet stumm, noch einer hebt es auf. Geht auch, wenn das Fenster zu ist. Bitte nur einmal tippen: Dreimal schnell oder langes Halten startet das Koppeln.",
-        "A short press of the button on the side of the microphone mutes, another one unmutes. Works with the window closed, too. Press only once: three quick presses or a long one start pairing.",
       ),
     },
     {
@@ -104,12 +120,12 @@
           ),
     },
   ]);
-  const rows = $derived(allRows.filter((r) => (IS_WINDOWS ? !hiddenOnWindows.includes(r.id) : r.id !== "sideButtonMute" && r.id !== "muteSound" && r.id !== "duckOthers")));
+  const rows = $derived(allRows.filter((r) => (IS_WINDOWS ? !hiddenOnWindows.includes(r.id) : r.id !== "muteSound" && r.id !== "duckOthers")));
 </script>
 
 <div class="page">
-  <section class="card">
-    <h3 class="label-caps">MicDeck</h3>
+  <!-- No heading: the tab above says it already. -->
+  <section class="card" aria-label="MicDeck">
     {#if settings}
       <div class="row">
         <div class="text">
@@ -153,10 +169,17 @@
       {/each}
       <div class="row">
         <div class="text">
-          <span class="label">{t("Dynamische Fenster", "Dynamic windows")}</span>
-          <span class="desc">{t("Das Fenster passt seine Höhe weich an jede Seite an. Ausgeschaltet behält es die Höhe, die du ihm gibst, und längere Seiten scrollen.", "The window glides to the height of each page. Turned off, it keeps the height you give it, and longer pages scroll.")}</span>
+          <span class="label">{t("Fenstergröße", "Window size")}</span>
+          <span class="desc">{windowModes.find((m) => m.value === windowMode)?.description}</span>
         </div>
-        <Switch checked={dynamic} label={t("Dynamische Fenster", "Dynamic windows")} onchange={ondynamic} />
+        <Segmented options={windowModes} value={windowMode} label={t("Fenstergröße", "Window size")} onchange={(m) => onwindowmode(m as WindowMode)} />
+      </div>
+      <div class="row">
+        <div class="text">
+          <span class="label">{t("Eigene Bilder hochladen", "Upload your own pictures")}</span>
+          <span class="desc">{t("Bleib etwa 5 Sekunden mit der Maus auf einem Gerätebild, dann kannst du es austauschen. Ausgeschaltet passiert dort nichts, und eingesetzte Bilder bleiben.", "Rest the pointer on a device picture for about 5 seconds to replace it. Turned off, nothing happens there, and pictures you put in stay.")}</span>
+        </div>
+        <Switch checked={ownPictures} label={t("Eigene Bilder hochladen", "Upload your own pictures")} onchange={onownpictures} />
       </div>
       {#if !IS_WINDOWS}
         <p class="note">{t("Dieselben Schalter findest du im Menü des Panel-Symbols.", "You find the same switches in the panel icon's menu.")}</p>

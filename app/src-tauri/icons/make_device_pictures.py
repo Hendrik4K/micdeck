@@ -2,7 +2,7 @@
 
     python app/src-tauri/icons/make_device_pictures.py <receiver.png> <microphone.png>
 
-Needs Pillow. Both are cut-out pictures of about 2000 px; they are kept out of
+Needs Pillow and NumPy. Both are cut-out pictures of about 2000 px; they are kept out of
 the repository because of their size.
 
 - app/src/assets/devices/stage-*.webp: for the stage, with every light unlit.
@@ -12,9 +12,13 @@ the repository because of their size.
 - app/src/assets/devices/ring-*.webp: only the light ring of the microphone
   with its glow, cut from the original (so the fur hangs over it), in green,
   red (muted) and yellow (not connected). The app lays one over the picture.
+- app/src/assets/devices/lamp-*.webp: the lit lamp of the receiver, exactly its
+  own pixels, in green and yellow (noise reduction). Fits lamp 1 and lamp 2.
+- app/src/assets/devices/dial-*.webp: the scale of the receiver's gain dial and
+  what turns with it (see receiver_marks.py).
 - app/src/assets/devices/small-*.webp: lit, for the settings page.
-Prints where the lights sit, in % of the picture (BUILTIN_LEDS and RING in
-Stage.svelte).
+Prints where the lights sit, in % of the picture (BUILTIN_LEDS, LAMPS and
+RING in Stage.svelte).
 """
 
 import sys
@@ -23,6 +27,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 from make_icons import green, recolour, red_ring
+from receiver_marks import WIDTH, dial_files, relabel, with_scale
 
 OUT = Path(__file__).resolve().parents[2] / "src" / "assets" / "devices"
 # Width on the stage in CSS px.
@@ -30,12 +35,21 @@ RECEIVER_WIDTH = 292
 MICROPHONE_WIDTH = 180
 # Lights on the receiver original (2428 px wide): centre x, y, width, height.
 RECEIVER_SPOTS = {
-    "unit1": (1641, 348, 56, 112),
-    "unit2": (1446, 350, 56, 112),
-    "button": (2071, 1003, 0, 0),
+    # On the back edge, out of sight from here: only its light shows.
+    "status": (1190, 188, 0, 0),
+    # On the side below the dial, out of sight from here.
+    "button": (321, 797, 0, 0),
 }
+# The lamps on the cut-out device: lamp 1 is lit on the original, lamp 2 looks
+# the same and sits this much beside it (matched along the dark rims).
+LAMP = (1455, 95, 1545, 235)
+LAMP_2 = (-194, 3)
 # Yellow of "not connected" (--warn).
 YELLOW_HUE = 43 / 360
+
+
+def any_green(h, s, v, x, y):
+    return 0.2 < h < 0.5
 
 
 def without_green(im: Image.Image) -> Image.Image:
@@ -44,11 +58,12 @@ def without_green(im: Image.Image) -> Image.Image:
     return Image.merge("RGBA", (r, ImageChops.darker(g, ImageChops.lighter(r, b)), b, a))
 
 
-def light_only(im: Image.Image, coloured: Image.Image) -> Image.Image:
-    """The pixels of `coloured` where `im` shines green, the rest clear."""
+def light_only(im: Image.Image, coloured: Image.Image, dark: int = 0) -> Image.Image:
+    """The pixels of `coloured` where `im` shines green (by more than `dark`),
+    the rest clear."""
     r, g, b, a = im.split()
     extra = ImageChops.subtract(g, ImageChops.lighter(r, b))
-    mask = extra.point(lambda v: min(255, round(v * 255 / 5)))
+    mask = extra.point(lambda v: max(0, min(255, round((v - dark) * 255 / 5))))
     out = coloured.copy()
     out.putalpha(ImageChops.multiply(mask, a))
     return out
@@ -90,8 +105,16 @@ def offset(im: Image.Image, box, shown: float) -> None:
 def main() -> None:
     lit = Image.open(sys.argv[1]).convert("RGBA")
     device, box = crop(lit)
-    save(device, "small-receiver.webp", 444)
+    device = relabel(device)
+    save(with_scale(device, device.width / WIDTH), "small-receiver.webp", 444)
     stage(recolour(device, green, None, val=0.8), "receiver", RECEIVER_WIDTH)
+    lamp = device.crop(LAMP)
+    for name, coloured in {"green": lamp, "yellow": recolour(lamp, any_green, YELLOW_HUE)}.items():
+        save(light_only(lamp, coloured, 3), f"lamp-{name}.webp", round(RECEIVER_WIDTH * 4 * lamp.width / device.width))
+    for name, (x, y) in {"lamp 1": (0, 0), "lamp 2": LAMP_2}.items():
+        place = ((LAMP[0] + x) / device.width, (LAMP[1] + y) / device.height, lamp.width / device.width, lamp.height / device.height)
+        print(f"  {name}:", [round(v * 100, 2) for v in place])
+    dial_files(OUT)
     spots(box, RECEIVER_SPOTS)
     offset(lit, box, 233 * lit.width / lit.height)
 
@@ -104,7 +127,7 @@ def main() -> None:
     area = glow.getchannel("A").point(lambda a: 255 if a > 100 else 0).crop((device.width // 3, device.height // 2, device.width, device.height)).getbbox()
     area = (area[0] + device.width // 3, area[1] + device.height // 2, area[2] + device.width // 3, area[3] + device.height // 2)
     print("  ring:", [round(v * 100, 2) for v in (area[0] / device.width, area[1] / device.height, (area[2] - area[0]) / device.width, (area[3] - area[1]) / device.height)])
-    for name, coloured in {"green": device, "red": red_ring(device), "yellow": recolour(device, lambda h, s, v, x, y: 0.2 < h < 0.5, YELLOW_HUE)}.items():
+    for name, coloured in {"green": device, "red": red_ring(device), "yellow": recolour(device, any_green, YELLOW_HUE)}.items():
         part = light_only(device, coloured).crop(area)
         save(part, f"ring-{name}.webp", round(MICROPHONE_WIDTH * 4 * part.width / device.width))
 

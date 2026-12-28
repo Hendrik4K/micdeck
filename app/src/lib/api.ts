@@ -13,6 +13,14 @@ export interface Backend {
   onRest(callback: (rest: Rest) => void): Promise<() => void>;
   /** Makes the window as tall as the page (logical px), width unchanged. */
   fitHeight(height: number): Promise<void>;
+  /** Gives the page room for this height; the window stays as it is. */
+  holdPage(height: number): Promise<void>;
+  /** The window glides to this page height; `fitHeight` ends it. */
+  glideHeight(height: number, ms: number): Promise<void>;
+  /** The window follows a page that has room (`holdPage`) and is changing. */
+  followHeight(height: number): Promise<void>;
+  /** The user's own window size (logical px). */
+  setWindowSize(width: number, height: number): Promise<void>;
   /** How the window sits on the screen; round corners only while it is free. */
   windowPlace(): Promise<WindowPlace>;
   /** Moves the window with the pointer, from a pressed mouse button on. */
@@ -60,6 +68,10 @@ export interface Backend {
   resetDeviceImage(device: DeviceName): Promise<DeviceImages>;
 }
 
+/** "small": like the start page; "fit": as tall as each page; "custom": as
+ *  the user pulled it. */
+export type WindowMode = "small" | "fit" | "custom";
+
 export type WindowPlace = "free" | "snapped" | "maximized";
 
 export type DeviceName = "receiver" | "transmitter";
@@ -87,6 +99,10 @@ async function tauriBackend(): Promise<Backend> {
       return stop;
     },
     fitHeight: (height) => invoke("fit_height", { height }),
+    holdPage: (height) => invoke("hold_page", { height }),
+    glideHeight: (height, ms) => invoke("glide_height", { height, ms }),
+    followHeight: (height) => invoke("follow_height", { height }),
+    setWindowSize: (width, height) => invoke("set_window_size", { width, height }),
     windowPlace: () => invoke<WindowPlace>("window_place"),
     dragWindow: () => win.startDragging(),
     minimizeWindow: () => win.minimize(),

@@ -10,15 +10,19 @@
 
 <script lang="ts">
   // The microphone test grows out of its own button until it covers the
-  // settings, and shrinks back into it.
+  // settings, and shrinks back into it. The button stays where it is: its red
+  // dot becomes the stop square, and its text is swapped letter by letter.
   //
-  // Recording: the voice runs through the circle from right to left and into
-  // the ring, which fills up from there. Playback is the same backwards and in
-  // green: the ring empties and feeds the voice, which runs left to right.
-  import { onMount, tick } from "svelte";
+  // Nine dots wait. With the first word more of them come out on both sides,
+  // up to the ring, and stay until the playback is over. Then no dot leaves its
+  // place, like the strokes in Wave.svelte. Recording: the right dot grows with the voice and hands its height on to
+  // the left, place by place, while the ring fills up. Playback is the same
+  // backwards and in green: from the left to the right, the ring empties.
+  import { onMount } from "svelte";
   import { animate, stopAnimating } from "./pace.svelte";
   import { FLOOR_DBFS, type LevelFrame, type MicTestState } from "./types";
   import { t } from "./i18n.svelte";
+  import { STEP_MS as WAVE_STEP_MS } from "./Wave.svelte";
 
   let {
     test,
@@ -42,14 +46,23 @@
 
   const GROW_MS = 480;
   const SHRINK_MS = 420;
-  /** One text slides out, then the other one in. */
-  const SWAP_MS = 220;
+  /** The ring around the dot fades, the dot swells and becomes a square. */
+  const MORPH_MS = 480;
+  /** The old text goes letter by letter from its end, then the new one comes
+   *  from its start. */
+  const LETTER_OUT_MS = 22;
+  const LETTER_IN_MS = 28;
+  const LETTER_FADE_MS = 90;
+  /** The button's width with the short text. */
+  const SHORT = 102;
   const EASING = "cubic-bezier(0.3, 0.75, 0.2, 1)";
 
   let box = $state<HTMLElement | null>(null);
   /** Fully grown: the test itself shows. */
   let open = $state(false);
   let label = $state<"start" | "stop">("start");
+  let halo = $state<SVGElement | null>(null);
+  let mark = $state<SVGElement | null>(null);
   let grown: Promise<unknown> = Promise.resolve();
   let alive = true;
 
@@ -66,10 +79,22 @@
     return { left: "-1px", top: "-1px", width: `${card.offsetWidth}px`, height: `${card.offsetHeight}px`, borderRadius: "18px" };
   }
 
+  /** The way there and, for closing, the same way back. */
+  function morph(direction: "normal" | "reverse") {
+    const how: KeyframeAnimationOptions = { duration: MORPH_MS, direction, fill: "both" };
+    halo!.animate([{ opacity: 1 }, { opacity: 0, offset: 0.3 }, { opacity: 0 }], how);
+    const at = (half: number, rx: number) => ({ x: `${8 - half}px`, y: `${8 - half}px`, width: `${2 * half}px`, height: `${2 * half}px`, rx: `${rx}px` });
+    const small = at(2.6, 2.6);
+    return mark!.animate([small, { ...small, offset: 0.25, easing: "ease-out" }, { ...at(4.3, 4.3), offset: 0.62, easing: "ease-in-out" }, at(4.5, 2)], how).finished.catch(() => {});
+  }
+  const word = (which: "start" | "stop") => (which === "stop" ? t("Beenden", "Close") : t("Mikrofon testen", "Test microphone"));
+  const leaveMs = (text: string) => text.length * LETTER_OUT_MS + LETTER_FADE_MS;
+  const swapMs = (from: string, to: string) => leaveMs(from) + to.length * LETTER_IN_MS + LETTER_FADE_MS;
   onMount(() => {
+    const morphed = morph("normal");
     grown = (async () => {
       const grow = box!.animate([small(), full()], { duration: GROW_MS, easing: EASING });
-      await grow.finished.catch(() => {});
+      await Promise.all([grow.finished.catch(() => {}), morphed]);
       open = true;
       label = "stop";
     })();
@@ -82,38 +107,38 @@
   async function shrink() {
     await grown;
     open = false;
+    label = "start";
+    const swapped = wait(swapMs(word("stop"), word("start")));
     await wait(140);
     if (!box) return;
     const shrinking = box.animate([full(), small()], { duration: SHRINK_MS, easing: EASING, fill: "forwards" });
     await shrinking.finished.catch(() => {});
-    label = "start";
-    await tick();
-    await wait(SWAP_MS * 2 + 30);
+    await swapped;
+    if (!mark) return;
+    await morph("reverse");
     if (alive) onclosed();
   }
-
-  const slideOut = (_: Element) => ({ duration: SWAP_MS, css: (k: number) => `transform: translateX(${(k - 1) * 110}%); opacity: ${k}` });
-  const slideIn = (_: Element) => ({
-    duration: SWAP_MS,
-    delay: SWAP_MS,
-    css: (k: number) => {
-      const e = 1 - (1 - k) ** 3;
-      return `transform: translateX(${(e - 1) * 110}%); opacity: ${e}`;
-    },
-  });
 
   // ---- the circle, in a 100 × 100 picture ----
   const R = 45;
   const C = 2 * Math.PI * R;
-  /** The free space inside the ring. */
-  const ROOM = 37;
-  const GAP = 5.6;
-  const DOTS = 9;
+  /** The strokes end on a flattened circle well inside the ring, this wide and
+   *  this high to each side, so a wave runs through without coming near it. */
+  const ROOM = 38;
+  const RISE = 24.5;
+  const GAP = 5.9;
+  const DOTS = 13;
+  /** The outer ones on each side, hidden while waiting, and how long all of
+   *  them take to come out. */
+  const EXTRA = 2;
+  const SPREAD_MS = 380;
   const DOT_X = Array.from({ length: DOTS }, (_, i) => 50 + (i - (DOTS - 1) / 2) * GAP);
-  const RIGHT = 50 + ROOM - 5;
-  const LEFT = 50 - ROOM + 5;
-  /** Picture units per second. */
-  const SPEED = 34;
+  /** The tallest stroke of each place. */
+  const TALLEST = DOT_X.map((x) => 2 * RISE * Math.sqrt(1 - ((x - 50) / ROOM) ** 2));
+  /** How long a height stays at one place: here are twice as many as in the ring
+   *  of the microphone above, so a sound crosses both in the same time. */
+  const STEP_MS = WAVE_STEP_MS / 2;
+  const EASE_S = 0.04;
   /** A dot is a stroke without height; the round ends make it one. */
   const DOT = 0.01;
   const PREROLL_MS = 400;
@@ -147,9 +172,10 @@
     if (kind !== "playing") ref = Math.max(db, ref - REF_FALL_DB, REF_MIN_DB);
     if (heard[0].at < at - KEEP_MS * 1.5) heard = heard.filter((p) => p.at > at - KEEP_MS);
   });
-  /** Loudest peak in the time one stroke stands for, as 0…1. */
+  /** Loudest peak in the time one step takes, as 0…1. Steps wait for the next
+   *  picture (every 33 ms), so none of them misses a peak. */
   function loud(until: number) {
-    const since = until - (GAP / SPEED) * 1000;
+    const since = until - STEP_MS - 33;
     let db = FLOOR_DBFS;
     for (let i = heard.length - 1; i >= 0 && heard[i].at > since; i--) if (heard[i].at <= until) db = Math.max(db, heard[i].db);
     return Math.min(1, 10 ** ((CONTRAST * (db - ref)) / 20));
@@ -158,64 +184,85 @@
   const playing = $derived(kind === "playing");
   const live = $derived(kind === "listening" || kind === "recording" || kind === "playing");
 
+  /** Where a dot is and how visible, with the line `wide` spread out (0…1):
+   *  each outer dot comes out of the one before it. */
+  function place(i: number, wide: number): { x: number; o: number } {
+    const inner = (DOTS - 1) / 2 - EXTRA;
+    const side = Math.sign(i - inner - EXTRA);
+    const rank = Math.abs(i - inner - EXTRA) - inner;
+    if (rank <= 0) return { x: DOT_X[i], o: 1 };
+    let way = inner;
+    let out = 0;
+    for (let k = 0; k < rank; k++) {
+      const p = Math.max(0, Math.min(1, wide * (1 + (EXTRA - 1) * 0.6) - k * 0.6));
+      out = p * p * (3 - 2 * p);
+      way += out;
+    }
+    return { x: 50 + side * way * GAP, o: out };
+  }
+
   onMount(() => {
     let last = performance.now();
+    let wide = 0;
     let was = "";
     let since = last;
     let takeFrom = 0;
     let recorded = 0;
-    let travel: { x: number; v: number }[] = [];
-    let room = 0;
+    let stepAt = 0;
+    const still = DOT_X.map(() => 0);
+    /** Where the heights (0…1) are going, and where they are. */
+    let aim = still;
+    let shown = still;
+    let up = still;
+    let bright = DOT_X.map(() => 0.55);
     const step = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (test.kind !== was) {
         if (test.kind === "recording") {
           takeFrom = now - PREROLL_MS;
-          // The waiting dots start to move.
-          travel = DOT_X.map((x) => ({ x, v: 0 }));
-          room = 0;
         } else if (test.kind === "playing") {
           recorded = fill;
-          travel = [];
-          room = 0;
         }
+        // Every part starts from dots again. The voice comes in once they
+        // reach the ring.
+        aim = still;
+        stepAt = test.kind === "recording" ? now + (1 - wide) * SPREAD_MS - STEP_MS : 0;
         was = test.kind;
         since = now;
       }
       const elapsed = now - since;
+      const ease = 1 - Math.exp(-dt / EASE_S);
       seconds = Math.floor(elapsed / 1000);
+      const spread = test.kind === "recording" || test.kind === "playing" ? 1 : 0;
+      wide += Math.sign(spread - wide) * Math.min(Math.abs(spread - wide), (dt * 1000) / SPREAD_MS);
 
       if (test.kind === "recording" || test.kind === "playing") {
         const back = test.kind === "playing";
-        const way = SPEED * dt;
-        room += way;
-        for (const s of travel) s.x += back ? way : -way;
-        while (room >= GAP) {
-          room -= GAP;
-          // Playback starts where the ring ends, on the left.
-          travel.push({ x: back ? 50 - R + room : RIGHT + 3 - room, v: loud(back ? takeFrom + elapsed : now) });
+        if (now - stepAt >= STEP_MS) {
+          stepAt = now;
+          aim = back ? [loud(takeFrom + elapsed), ...aim.slice(0, -1)] : [...aim.slice(1), loud(now)];
         }
-        travel = travel.filter((s) => s.x > 50 - R - 1 && s.x < RIGHT + 4);
-        strokes = travel.map(({ x, v }) => {
-          const d = Math.min(1, Math.abs(x - 50) / ROOM);
-          const space = 2 * ROOM * Math.sqrt(1 - d * d) * 0.82;
-          // Near the ring a stroke becomes a dot again and goes into it.
-          const near = Math.min(1, Math.max(0, (x - LEFT + 2) / 10)) * Math.min(1, Math.max(0, (RIGHT + 3 - x) / 8));
-          return { x, y: 50, h: Math.max(DOT, space * v * near), o: x < LEFT ? Math.max(0.25, 1 - (LEFT - x) / 16) : Math.min(1, (RIGHT + 4 - x) / 6) };
-        });
+        // A dot caught in the middle of its hop comes down.
+        up = up.map((y) => y * (1 - ease));
+        bright = bright.map((o) => o + (1 - o) * ease);
         fill = back
           ? recorded * (1 - Math.min(1, elapsed / Math.max(1, (test as { durationMs: number }).durationMs)))
           : Math.min(1, elapsed / (test as { maxMs: number }).maxMs);
       } else {
         fill = Math.max(0, fill - dt * 2);
         // Waiting: one dot after the other hops, left to right.
-        strokes = DOT_X.map((x, i) => {
-          const beat = ((elapsed / 1000) % 1.7) - i * 0.09;
-          const hop = test.kind === "failed" ? 0 : beat > 0 && beat < 0.42 ? Math.sin((beat / 0.42) * Math.PI) : 0;
-          return { x, y: 50 - hop * 11, h: DOT, o: test.kind === "failed" ? 0.4 : 0.55 + hop * 0.45 };
+        up = DOT_X.map((_, i) => {
+          const beat = ((elapsed / 1000) % 1.7) - (i - EXTRA) * 0.09;
+          return test.kind !== "failed" && beat > 0 && beat < 0.42 ? Math.sin((beat / 0.42) * Math.PI) : 0;
         });
+        bright = bright.map((o, i) => o + ((test.kind === "failed" ? 0.4 : 0.55 + up[i] * 0.45) - o) * ease);
       }
+      shown = shown.map((v, i) => v + (aim[i] - v) * ease);
+      strokes = DOT_X.map((_, i) => {
+        const { x, o } = place(i, wide);
+        return { x, y: 50 - up[i] * 11, h: Math.max(DOT, TALLEST[i] * shown[i]), o: bright[i] * o };
+      });
       return true;
     };
     animate(step);
@@ -240,26 +287,29 @@
         <rect class="halt" x="39" y="39" width="22" height="22" rx="4.5" />
       </svg>
     </button>
-    <p class="msg" class:wait={kind === "listening" || kind === "idle"} class:failed={kind === "failed"} aria-live="polite">
-      {#if test.kind === "recording"}{t("Aufnahme", "Recording")} · <span class="num">{seconds} s</span>
-      {:else if test.kind === "playing"}{t("So versteht dich dein PC", "This is how your PC hears you")}
-      {:else if test.kind === "failed"}{test.message}
-      {:else}{t("Sprich jetzt", "Speak now")}{/if}
-    </p>
   </div>
-  {#if open}
-    <!-- The outer box cuts the sliding text off at its own edge. -->
-    <span class="title"><span in:slideIn|global out:slideOut|global>
-      {t("Mikrofon-Test", "Mic test")}
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="8.5" y="2.5" width="7" height="12.5" rx="3.5" />
-        <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" />
-      </svg>
-    </span></span>
-  {/if}
 </div>
 
-<!-- Stays where the start button is; only its text changes. -->
+<!-- In the row of the button, in the middle of what it leaves free. -->
+<p
+  class="msg"
+  class:open
+  class:wait={kind === "listening" || kind === "idle"}
+  class:failed={kind === "failed"}
+  aria-live="polite"
+  style:left="{from.left + SHORT}px"
+  style:top="{from.top}px"
+  style:height="{from.height}px"
+>
+  <span>
+    {#if test.kind === "recording"}{t("Aufnahme", "Recording")} <span class="num">{seconds} s</span>
+    {:else if test.kind === "playing"}{t("So versteht dich dein PC", "How your PC hears you")}
+    {:else if test.kind === "failed"}{test.message}
+    {:else}{t("Sprich jetzt", "Speak now")}{/if}
+  </span>
+</p>
+
+<!-- Stays where the start button is; only its symbol and text change. -->
 <button
   class="end"
   class:framed={open}
@@ -269,17 +319,24 @@
   style:top="{from.top}px"
   style:height="{from.height}px"
   style:--w="{from.width}px"
+  style:--short="{SHORT}px"
+  aria-label={word(label)}
   onclick={onstop}
 >
-  {#key label}
-    <span class="text" in:slideIn out:slideOut>
-      {#if label === "stop"}
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="2" /></svg>{t("Beenden", "Close")}
-      {:else}
-        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><circle class="dot" cx="8" cy="8" r="2.6" /></svg>{t("Mikrofon testen", "Test microphone")}
-      {/if}
+  <span class="face" aria-hidden="true">
+    <svg viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="6" bind:this={halo} />
+      <rect class="mark" x="5.4" y="5.4" width="5.2" height="5.2" rx="2.6" bind:this={mark} />
+    </svg>
+    <span class="words">
+      {#each ["start", "stop"] as const as which (which)}
+        {@const letters = [...word(which)]}
+        <span class="word" class:shown={label === which} style:--wait="{leaveMs(word(which === "stop" ? "start" : "stop"))}ms">
+          {#each letters as letter, i (i)}<span style:--out="{(letters.length - 1 - i) * LETTER_OUT_MS}ms" style:--in="{i * LETTER_IN_MS}ms" style:--fade="{LETTER_FADE_MS}ms">{letter}</span>{/each}
+        </span>
+      {/each}
     </span>
-  {/key}
+  </span>
 </button>
 
 <style>
@@ -295,11 +352,11 @@
   .content {
     --c: var(--error);
     position: absolute;
-    inset: 14px 16px 56px;
+    /* In the middle of the space above the button. */
+    inset: 22px 16px 77px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
     color: var(--c);
     opacity: 0;
     transition: opacity 140ms, color 500ms;
@@ -389,21 +446,32 @@
     opacity: 0.12;
   }
   .msg {
-    flex: none;
+    position: absolute;
+    z-index: 2;
+    right: 0;
+    display: grid;
+    place-content: center;
     margin: 0;
-    min-height: 24px;
+    padding: 0 10px;
+    opacity: 0;
+    transition: opacity 140ms;
+    pointer-events: none;
     font-size: 16px;
     font-weight: 700;
     text-align: center;
     color: var(--text);
   }
+  .msg.open {
+    opacity: 1;
+    transition: opacity 320ms;
+  }
   .msg.wait {
     animation: blink 1.5s ease-in-out infinite;
   }
   .msg.failed {
-    font-size: 13.5px;
+    font-size: 12.5px;
     font-weight: 600;
-    line-height: 1.35;
+    line-height: 1.25;
     color: var(--text-2);
   }
   @keyframes blink {
@@ -414,31 +482,6 @@
     50% {
       color: #fff;
     }
-  }
-  .title {
-    position: absolute;
-    right: 22px;
-    bottom: 20px;
-    height: 30px;
-    overflow: hidden;
-    font-size: 14.5px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-  .title > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 100%;
-  }
-  .title svg {
-    width: 20px;
-    height: 20px;
-    fill: none;
-    stroke: var(--state);
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .end {
     position: absolute;
@@ -459,7 +502,9 @@
     transition: border-color 200ms, width 240ms ease;
   }
   .end.short.framed {
-    width: 102px;
+    width: var(--short);
+    /* The letters at the end are gone first. */
+    transition: border-color 200ms, width 240ms ease 180ms;
   }
   .end.framed {
     border-color: var(--line-2);
@@ -470,8 +515,7 @@
   .end:disabled {
     cursor: default;
   }
-  .text {
-    grid-area: 1 / 1;
+  .face {
     justify-self: start;
     display: inline-flex;
     align-items: center;
@@ -479,7 +523,24 @@
     padding: 0 12px 0 9px;
     white-space: nowrap;
   }
-  .text svg {
+  .words {
+    display: grid;
+  }
+  .word {
+    grid-area: 1 / 1;
+    justify-self: start;
+    display: flex;
+    white-space: pre;
+  }
+  .word span {
+    opacity: 0;
+    transition: opacity var(--fade) var(--out);
+  }
+  .word.shown span {
+    opacity: 1;
+    transition-delay: calc(var(--wait) + var(--in));
+  }
+  .face svg {
     flex: none;
     width: 15px;
     height: 15px;
@@ -487,8 +548,7 @@
     stroke: currentColor;
     stroke-width: 1.6;
   }
-  .text .dot,
-  .text rect {
+  .mark {
     fill: var(--error);
     stroke: none;
   }

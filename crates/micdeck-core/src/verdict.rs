@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::device_settings::{SettingView, WriteLogView};
 use crate::lang::tr;
+use crate::level::LoudnessClass;
 
 /// Name of the operating system in user-facing texts.
 const OS: &str = if cfg!(windows) { "Windows" } else { "Linux" };
@@ -147,6 +148,7 @@ pub struct SignalView {
     pub loudness_dbfs: Option<f32>,
     /// Plain-language label for `loudness_dbfs`, e.g. "Normale Sprechlautstärke".
     pub loudness: Option<&'static str>,
+    pub loudness_class: Option<LoudnessClass>,
     pub silent_for_ms: Option<u64>,
     pub clipped_recently: bool,
 }
@@ -443,6 +445,7 @@ impl State {
                 peak_dbfs: None,
                 loudness_dbfs: None,
                 loudness: None,
+                loudness_class: None,
                 silent_for_ms: None,
                 clipped_recently: false,
             };
@@ -459,6 +462,7 @@ impl State {
             // Rounded so the snapshot (and the UI) only changes when the value does.
             loudness_dbfs: s.loudness.dbfs().map(f32::round),
             loudness: s.loudness.class().map(|c| c.label()),
+            loudness_class: s.loudness.class(),
             silent_for_ms: silent_for,
             clipped_recently: s.last_clip_ms.is_some_and(|t| now_ms.saturating_sub(t) <= CLIP_HOLD_MS),
         }

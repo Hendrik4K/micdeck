@@ -586,21 +586,85 @@ fn check_mute_watch(muted: Option<bool>) {
 /// screen; a maximized or snapped window is left alone.
 #[tauri::command]
 fn fit_height(window: tauri::WebviewWindow, height: f64) {
+    resize_window(&window, None, height);
+}
+
+/// The size the user gave the window before (logical px).
+#[tauri::command]
+fn set_window_size(window: tauri::WebviewWindow, width: f64, height: f64) {
+    resize_window(&window, Some(width), height);
+}
+
+/// Where a glide to this page height would end, in physical px; `None` while
+/// the window is maximized or snapped.
+#[cfg(windows)]
+fn glide_goal(window: &tauri::WebviewWindow, height: f64) -> Option<f64> {
     if window_place(window.clone()) != "free" || !height.is_finite() {
+        return None;
+    }
+    let mut goal = height.max(300.0) * window.scale_factor().unwrap_or(1.0);
+    if let Ok(Some(monitor)) = window.current_monitor() {
+        goal = goal.min(f64::from(monitor.size().height) - 90.0 * monitor.scale_factor());
+    }
+    Some(goal)
+}
+
+/// Before the window glides: the page gets the room it will need (logical px),
+/// the window stays. On Linux both keep the same size.
+#[tauri::command]
+fn hold_page(window: tauri::WebviewWindow, height: f64) {
+    #[cfg(windows)]
+    if let Some(goal) = glide_goal(&window, height) {
+        window_frame_win::hold_page(&window, goal.ceil() as i32);
+    }
+    #[cfg(not(windows))]
+    fit_height(window, height);
+}
+
+/// Glides the window to another page height. `fit_height` ends it.
+#[tauri::command]
+fn glide_height(window: tauri::WebviewWindow, height: f64, ms: u32) {
+    #[cfg(windows)]
+    if let Some(goal) = glide_goal(&window, height) {
+        window_frame_win::glide(&window, goal.ceil(), Duration::from_millis(ms.into()));
+    }
+    #[cfg(not(windows))]
+    let _ = (window, height, ms);
+}
+
+/// The window follows a page that is opening or closing something.
+#[tauri::command]
+fn follow_height(window: tauri::WebviewWindow, height: f64) {
+    #[cfg(windows)]
+    if let Some(goal) = glide_goal(&window, height) {
+        window_frame_win::follow(&window, goal.ceil() as i32);
+    }
+    #[cfg(not(windows))]
+    fit_height(window, height);
+}
+
+fn resize_window(window: &tauri::WebviewWindow, width: Option<f64>, height: f64) {
+    #[cfg(windows)]
+    window_frame_win::release_page(window);
+    if window_place(window.clone()) != "free" || !height.is_finite() || width.is_some_and(|w| !w.is_finite()) {
         return;
     }
     let scale = window.scale_factor().unwrap_or(1.0);
     let Ok(size) = window.inner_size() else { return };
-    let (width, current) = (f64::from(size.width) / scale, f64::from(size.height) / scale);
-    let mut wanted = height.max(300.0);
+    let (now_wide, now_high) = (f64::from(size.width) / scale, f64::from(size.height) / scale);
+    let mut wide = width.map_or(now_wide, |w| w.max(744.0).round());
+    let mut high = height.max(300.0).round();
     if let Ok(Some(monitor)) = window.current_monitor() {
+        let screen = monitor.size().to_logical::<f64>(monitor.scale_factor());
+        if width.is_some() {
+            wide = wide.min(screen.width);
+        }
         // Leave room for the title bar and the panel.
-        let screen = f64::from(monitor.size().height) / monitor.scale_factor();
-        wanted = wanted.min(screen - 90.0);
+        high = high.min(screen.height - 90.0);
     }
     // One pixel counts: a window that ends too early shows a scroll bar.
-    if (wanted - current).abs() >= 1.0 {
-        let _ = window.set_size(tauri::LogicalSize::new(width, wanted.round()));
+    if (high - now_high).abs() >= 1.0 || (wide - now_wide).abs() >= 1.0 {
+        let _ = window.set_size(tauri::LogicalSize::new(wide, high));
     }
 }
 
@@ -1046,6 +1110,10 @@ fn main() {
             get_snapshot,
             set_meter_wanted,
             fit_height,
+            set_window_size,
+            hold_page,
+            glide_height,
+            follow_height,
             window_place,
             window_rest,
             set_muted,

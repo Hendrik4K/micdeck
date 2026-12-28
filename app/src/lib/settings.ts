@@ -16,6 +16,11 @@ export function anyPending(settings: SettingView[]): boolean {
   return settings.some((s) => s.pending !== null);
 }
 
+/** "+6", "−12", "0". */
+export function signed(db: number): string {
+  return db > 0 ? `+${db}` : db < 0 ? `−${-db}` : "0";
+}
+
 export function byId(settings: SettingView[], id: string): SettingView | undefined {
   return settings.find((s) => s.id === id);
 }

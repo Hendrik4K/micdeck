@@ -1,13 +1,15 @@
 <script lang="ts">
-  import type { DeviceImages, Snapshot } from "../lib/types";
+  import { IS_WINDOWS, type DeviceImages, type SettingView, type Snapshot } from "../lib/types";
   import SettingRow from "../lib/SettingRow.svelte";
   import { onMount, type Snippet } from "svelte";
-  import { anyPending, byId, errorFor } from "../lib/settings";
+  import { anyPending, byId, errorFor, signed } from "../lib/settings";
   import receiverImg from "../assets/devices/small-receiver.webp";
   import transmitterImg from "../assets/devices/small-transmitter.webp";
   import UsbLock from "../lib/UsbLock.svelte";
   import { redLights } from "../lib/redLights";
   import LangFlags from "../lib/LangFlags.svelte";
+  import DeviceNameText from "../lib/DeviceNameText.svelte";
+  import { names, switchDeviceNames } from "../lib/deviceNames.svelte";
   import { t, type Lang } from "../lib/i18n.svelte";
 
   let {
@@ -17,6 +19,8 @@
     onchange,
     onrestart,
     onlanguage,
+    sideButtonMute,
+    onsidebutton,
   }: {
     snapshot: Snapshot;
     images: DeviceImages;
@@ -26,6 +30,9 @@
     onlanguage: (lang: Lang) => void;
     /** Restart the receiver (about 6 s without sound). */
     onrestart?: () => void;
+    /** Windows: the button on the side of the microphone mutes; `null` while loading. */
+    sideButtonMute: boolean | null;
+    onsidebutton: (on: boolean) => void;
   } = $props();
   /** Restarting needs the receiver on USB-C with live status data. */
   const canRestart = $derived(
@@ -49,7 +56,36 @@
   // Only what MicDeck can change; the plug-free speaker is shown under "Nur
   // Anzeige", voice tone (Mic Mini 2 only) not at all.
   const rx = $derived(settings.filter((s) => s.group === "receiver" && !s.unsupported));
-  const tx = $derived(settings.filter((s) => s.group === "transmitter" && !s.unsupported));
+  /** A switch of MicDeck itself, so it works whatever the receiver reports. */
+  const sideButton = $derived<SettingView | null>(
+    !IS_WINDOWS || sideButtonMute === null
+      ? null
+      : {
+          id: "side-button-mute",
+          group: "transmitter",
+          label: t("Mit der Seitentaste stummschalten", "Mute with the side button"),
+          description: t(
+            "Ein kurzer Tipp auf die Taste seitlich am Mikrofon schaltet stumm, noch einer hebt es auf. Nur einmal tippen: Dreimal schnell oder langes Halten startet das Koppeln.",
+            "A short press of the button on the side of the microphone mutes, another one unmutes. Press only once: three quick presses or a long one start pairing.",
+          ),
+          options: [],
+          switch: true,
+          value: sideButtonMute ? "on" : "off",
+          locked: null,
+          unsupported: false,
+          fixed: false,
+          pending: null,
+        },
+  );
+  // On Windows it takes the place of the noise reduction button: nobody
+  // switches that while recording.
+  const tx = $derived.by(() => {
+    const own = settings.filter((s) => s.group === "transmitter" && !s.unsupported);
+    if (!IS_WINDOWS) return own;
+    const found = own.findIndex((s) => s.id === "noise-cancel-button");
+    const at = found < 0 ? own.length : found;
+    return [...own.slice(0, at), ...(sideButton ? [sideButton] : []), ...own.slice(at + 1)];
+  });
   const plugFree = $derived(byId(settings, "plug-free"));
   /** The right column shares one height: exactly one section is open, the
    *  others are just their title. So the window never changes size here. */
@@ -57,6 +93,13 @@
   let open = $state<Section>("tx");
   /** A click on an open section goes back to the microphone settings. */
   const toggle = (section: Section) => (open = open === section ? "tx" : section);
+  const namesHint = $derived(names.long ? t("Klicken: kurz als RX und TX zeigen", "Click: show them as RX and TX") : t("Klicken: verständlich ausschreiben", "Click: write it out in plain words"));
+  /** The title of the open microphone settings has nothing to open: a click on
+   *  its text switches the names instead. */
+  function headClick(e: MouseEvent, section: Section) {
+    if (section === "tx" && open === "tx" && (e.target as Element).closest(".swap")) switchDeviceNames();
+    else toggle(section);
+  }
   let stack = $state<HTMLElement | null>(null);
   /** As high as the highest section, so what opens and what closes add up. */
   let room = $state(0);
@@ -74,6 +117,35 @@
       observer.disconnect();
     };
   });
+  /** The rows of the receiver scroll; where they are shows a slider in the
+   *  card's margin on the left, only while the pointer is in the card. */
+  let rows = $state<HTMLElement | null>(null);
+  let rail = $state<{ size: number; at: number } | null>(null);
+  function placeRail() {
+    if (!rows) return;
+    const { scrollTop, scrollHeight, clientHeight } = rows;
+    const size = Math.max(0.12, clientHeight / scrollHeight);
+    rail = scrollHeight > clientHeight + 1 ? { size, at: (scrollTop / (scrollHeight - clientHeight)) * (1 - size) } : null;
+  }
+  $effect(() => {
+    if (!rows) return;
+    const observer = new ResizeObserver(placeRail);
+    observer.observe(rows);
+    for (const row of rows.children) observer.observe(row);
+    return () => observer.disconnect();
+  });
+  let dragFrom: { y: number; top: number } | null = null;
+  function grab(e: PointerEvent) {
+    if (!rows) return;
+    dragFrom = { y: e.clientY, top: rows.scrollTop };
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    e.preventDefault();
+  }
+  function drag(e: PointerEvent) {
+    if (!dragFrom || !rows || !rail) return;
+    const way = rows.clientHeight * (1 - rail.size);
+    rows.scrollTop = dragFrom.top + ((e.clientY - dragFrom.y) / way) * (rows.scrollHeight - rows.clientHeight);
+  }
   const busy = $derived(anyPending(settings));
   /** One reason that locks every setting MicDeck could otherwise send. */
   const banner = $derived.by(() => {
@@ -84,7 +156,6 @@
   const receiver = $derived(snapshot.receiver);
   /** Receiver on the 3.5 mm jack: settings need USB-C, frosted glass over them. */
   const usbOnly = $derived(snapshot.connection === "jack");
-  const signed = (db: number) => (db > 0 ? `+${db}` : db < 0 ? `−${-db}` : "0");
 </script>
 
 <div class="page">
@@ -95,16 +166,16 @@
         <LangFlags {onlanguage} />
       </div>
       <div class="chips">
-        <span class="chip" class:on={receiver !== null}>RX</span>
+        <button class="chip" class:on={receiver !== null} title={namesHint} onclick={switchDeviceNames}><DeviceNameText short="RX" long={t("Empfänger", "Receiver")} /></button>
         {#each snapshot.transmitters as mic (mic.unit)}
-          <span class="chip" class:on={mic.connected === true} title={mic.battery ? t(`Akku ${mic.battery.label}`, `Battery ${mic.battery.label}`) : undefined}>
-            TX{mic.unit}
+          <button class="chip" class:on={mic.connected === true} title={(mic.battery ? `${t("Akku", "Battery")} ${mic.battery.label} · ` : "") + namesHint} onclick={switchDeviceNames}>
+            <DeviceNameText short="TX{mic.unit}" long="{t("Mikrofon", "Microphone")} {mic.unit}" />
             {#if mic.battery}
               <span class="mini-battery" class:low={mic.battery.low}>
                 <span style:width="{(mic.battery.bars / 6) * 100}%"></span>
               </span>
             {/if}
-          </span>
+          </button>
         {/each}
       </div>
       <p class="sub">
@@ -149,26 +220,44 @@
   <div class="columns">
     <section class="card rx" class:locked={usbOnly}>
       {#if usbOnly}<UsbLock />{/if}
-      <h3 class="label-caps">{t("RX-Einstellungen", "RX settings")}</h3>
+      <h3 class="label-caps"><button class="swap" title={namesHint} onclick={switchDeviceNames}><DeviceNameText short="RX" long={t("Empfänger", "Receiver")} />{t("-Einstellungen", " settings")}</button></h3>
       <!-- Scrolls inside the card; rows fade out at the edges. -->
-      <div class="scroll">
-        {#each rx as setting (setting.id)}
-          <SettingRow
-            {setting}
-            {busy}
-            hideReason={banner !== null && setting.locked === banner}
-            error={errorFor(snapshot.deviceLog, setting.id, now)}
-            onchange={(v) => onchange(setting.id, v)}
-          />
-        {/each}
+      <div class="view">
+        {#if rail}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="rail" aria-hidden="true">
+            <span
+              style:top="{rail.at * 100}%"
+              style:height="{rail.size * 100}%"
+              onpointerdown={grab}
+              onpointermove={drag}
+              onpointerup={() => (dragFrom = null)}
+              onpointercancel={() => (dragFrom = null)}
+            ></span>
+          </div>
+        {/if}
+        <div class="scroll" bind:this={rows} onscroll={placeRail}>
+          {#each rx as setting (setting.id)}
+            <SettingRow
+              {setting}
+              {busy}
+              hideReason={banner !== null && setting.locked === banner}
+              error={errorFor(snapshot.deviceLog, setting.id, now)}
+              onchange={(v) => onchange(setting.id, v)}
+            />
+          {/each}
+        </div>
       </div>
     </section>
 
     <div class="stack" class:settled bind:this={stack}>
-      {#snippet section(id: Section, title: string, content: Snippet)}
+      {#snippet txTitle()}
+        <span class="swap" title={open === "tx" ? namesHint : undefined}><DeviceNameText short="TX" long={t("Mikrofon", "Microphone")} />{t("-Einstellungen", " settings")}</span>
+      {/snippet}
+      {#snippet section(id: Section, title: string | Snippet, content: Snippet)}
         <section class="card fold">
-          <button class="fold-head" aria-expanded={open === id} onclick={() => toggle(id)}>
-            <span class="label-caps">{title}</span>
+          <button class="fold-head" aria-expanded={open === id} onclick={(e) => headClick(e, id)}>
+            <span class="label-caps">{#if typeof title === "string"}{title}{:else}{@render title()}{/if}</span>
             <svg class="chevron" class:up={open === id} viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2 8 9.8l3.5-3.6" /></svg>
           </button>
           <div class="body" class:open={open === id} inert={open !== id} style:height="{open === id ? room : 0}px">
@@ -182,14 +271,14 @@
         {#each tx as setting (setting.id)}
           <SettingRow
             {setting}
-            {busy}
+            busy={busy && setting !== sideButton}
             hideReason={banner !== null && setting.locked === banner}
             error={errorFor(snapshot.deviceLog, setting.id, now)}
-            onchange={(v) => onchange(setting.id, v)}
+            onchange={(v) => (setting === sideButton ? onsidebutton(v === "on") : onchange(setting.id, v))}
           />
         {/each}
       {/snippet}
-      {@render section("tx", t("TX-Einstellungen", "TX settings"), txRows)}
+      {@render section("tx", txTitle, txRows)}
 
       {#snippet readonlyRows()}
         <div class="ro">
@@ -333,8 +422,34 @@
     background: var(--surface-3);
     color: var(--text-3);
   }
+  button.chip {
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
+    transition: color 140ms, background 140ms;
+  }
+  button.chip:hover {
+    background: var(--line-2);
+  }
   .chip.on {
     color: var(--text);
+  }
+  /* The part after the name keeps its leading space while it glides. */
+  .swap {
+    display: inline-flex;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    white-space: pre;
+    color: inherit;
+    cursor: pointer;
+    transition: color 140ms;
+  }
+  button.swap:hover {
+    color: var(--text-2);
   }
   .mini-battery {
     width: 20px;
@@ -401,14 +516,57 @@
     flex-direction: column;
     min-height: 0;
   }
-  .scroll {
+  .view {
+    position: relative;
     flex: 1 1 0;
     height: 0;
     min-height: 260px;
-    overflow-y: auto;
-    padding: 10px 6px 18px 0;
     margin-top: -8px;
-    mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 26px), transparent);
+    --edges: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 26px), transparent);
+  }
+  .scroll {
+    height: 100%;
+    overflow-y: auto;
+    padding: 10px 0 18px;
+    mask-image: var(--edges);
+    scrollbar-width: none;
+  }
+  .scroll::-webkit-scrollbar {
+    display: none;
+  }
+  /* In the card's own margin, so it takes no room from the rows. */
+  .rail {
+    position: absolute;
+    left: -16px;
+    top: 0;
+    bottom: 0;
+    width: 10px;
+    mask-image: var(--edges);
+    opacity: 0;
+    transition: opacity 260ms;
+    touch-action: none;
+  }
+  .rx:hover .rail,
+  .rx:focus-within .rail,
+  .rail:active {
+    opacity: 1;
+  }
+  .rail span {
+    position: absolute;
+    left: 0;
+    width: 100%;
+  }
+  .rail span::before {
+    content: "";
+    position: absolute;
+    inset: 0 2px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.14);
+    transition: background 160ms;
+  }
+  .rail span:hover::before,
+  .rail span:active::before {
+    background: rgba(255, 255, 255, 0.24);
   }
   .stack {
     align-content: start;

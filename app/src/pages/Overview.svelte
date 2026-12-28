@@ -17,6 +17,7 @@
     labels,
     setup,
     now,
+    ownPictures,
     actions,
     go,
   }: {
@@ -27,6 +28,8 @@
     /** First-run steps still open. */
     setup: SetupStep[];
     now: number;
+    /** The device pictures can be replaced. */
+    ownPictures: boolean;
     actions: {
       toggleMute: () => void;
       startMicTest: () => void;
@@ -78,13 +81,14 @@
 
 <div class="page">
   <SetupCard {snapshot} steps={setup} onrun={actions.runSetup} ondefault={actions.setDefaultInput} />
-  <Stage {snapshot} {images} {level} onmute={actions.toggleMute} onjack={actions.setJack} onimage={actions.setImage} onresetimage={actions.resetImage} />
+  <Stage {snapshot} {images} {level} {now} onsetting={actions.setSetting} onmute={actions.toggleMute} onjack={actions.setJack} onimage={ownPictures ? actions.setImage : undefined} onresetimage={actions.resetImage} />
   <div class="columns">
     <LevelMeter
       frame={level}
       meter={snapshot.meter}
       signal={snapshot.audio.signal}
       muted={muted === true}
+      gain={snapshot.receiver?.gainDialDb ?? 0}
       {labels}
       source={snapshot.audio.source?.description ?? null}
       recording={snapshot.audio.source?.captureApps ?? []}

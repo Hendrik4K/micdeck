@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { connect, ownFrame, type Backend, type DeviceName, type WindowPlace } from "./lib/api";
+  import { connect, ownFrame, type Backend, type DeviceName, type WindowMode, type WindowPlace } from "./lib/api";
   import { pace, paceCssLoops } from "./lib/pace.svelte";
   import type { AppSettingName, AppSettings, CheckLevel, DeviceImages, LevelFrame, SetupStep, Snapshot } from "./lib/types";
   import Nav, { type Page } from "./lib/Nav.svelte";
@@ -41,9 +41,9 @@
   const OUT_MS = 240;
   const IN_MS = 300;
   const IN_AFTER_MS = 90;
-  /** As long as the frame's transition of its height; the window glides along. */
-  const MORPH_MS = 300;
-  const EASING = "cubic-bezier(0.3, 0.7, 0.2, 1)";
+  /** Window, frame and first panel take their new height together. */
+  const MORPH_MS = 380;
+  const EASING = "cubic-bezier(0.4, 0, 0.1, 1)";
   let mainEl = $state<HTMLElement | null>(null);
   let header = $state<HTMLElement | null>(null);
   let frame = $state<{ top: number; height: number; bar: number } | null>(null);
@@ -67,28 +67,29 @@
 
   async function measureFrame() {
     await tick();
-    if (!header || !mainEl) return;
+    if (!header || !mainEl || holding) return;
     const top = header.offsetTop - FRAME_PAD;
     const panel = mainEl.querySelector<HTMLElement>(".page:not(.leaving) > :first-child");
     const bottom = panel ? panel.offsetTop + panel.offsetHeight : header.offsetTop + header.offsetHeight + FRAME_PAD;
     frame = { top, height: bottom - top, bar: (panel ? panel.offsetTop : bottom) - top };
     const active = header.querySelector<HTMLElement>('nav button[aria-current="page"]');
     if (active) {
-      // Square at the bottom, running into the panel. A tab at either end
-      // fills the frame's corner, so there is one curve, not two.
+      // Square at the bottom, running into the panel. The first tab fills the
+      // frame's corner, so there is one curve, not two. The last one keeps the
+      // bar's margin above and beside it, like the tabs in the middle.
       const at = inHeader(active);
       const atLeft = at.left <= FRAME_PAD + 2;
       const left = atLeft ? 0 : at.left;
       const atRight = at.left + active.offsetWidth >= header.clientWidth - FRAME_PAD - 2;
-      const right = atRight ? header.clientWidth : at.left + active.offsetWidth;
-      const tabTop = atLeft || atRight ? -FRAME_PAD : at.top;
+      const right = at.left + active.offsetWidth;
+      const tabTop = atLeft ? -FRAME_PAD : at.top;
       const tabBottom = panel ? panel.offsetTop - header.offsetTop + TAB_OVERLAP : at.top + active.offsetHeight;
       tab = {
         left,
         top: tabTop,
         width: right - left,
         height: tabBottom - tabTop,
-        radius: `${atLeft ? 22 : 14}px ${atRight ? 22 : 14}px 0 0`,
+        radius: `${atLeft ? 22 : 14}px ${atRight ? 22 - FRAME_PAD : 14}px 0 0`,
         atRight,
       };
     } else {
@@ -115,12 +116,26 @@
     measureFrame();
   });
 
-  // The window ends below the page and grows or shrinks with it; the user only
-  // chooses the width. With "dynamic windows" off it keeps the height the user
-  // gave it, and longer pages scroll.
-  const DYNAMIC_KEY = "micdeck.dynamicWindow";
-  const HEIGHT_KEY = "micdeck.windowHeight";
-  let dynamic = $state(stored(DYNAMIC_KEY) !== "off");
+  // How large the window is. "fit": it ends below the page and takes the height
+  // of each one. "small": as large as the start page, on every page. "custom":
+  // as the user pulled it, also after the next start. Pages that are longer
+  // than the window scroll.
+  const MODE_KEY = "micdeck.windowMode";
+  const SIZE_KEY = "micdeck.windowSize";
+  // Up to 26.12.28.4 there was only a switch, and only the height was kept.
+  const OLD_MODE_KEY = "micdeck.dynamicWindow";
+  const OLD_HEIGHT_KEY = "micdeck.windowHeight";
+  let mode = $state<WindowMode>(storedMode());
+  function storedMode(): WindowMode {
+    const m = stored(MODE_KEY);
+    if (m === "small" || m === "fit" || m === "custom") return m;
+    return stored(OLD_MODE_KEY) === "off" ? "custom" : "fit";
+  }
+  /** The user's own window size in logical px. */
+  function storedSize(): { width: number; height: number } | null {
+    const [width, height] = (stored(SIZE_KEY) ?? `${window.innerWidth}x${stored(OLD_HEIGHT_KEY) ?? ""}`).split("x").map(Number);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
   function stored(key: string): string | null {
     try {
       return localStorage.getItem(key);
@@ -135,59 +150,122 @@
       // Not remembered then; it still works until the next start.
     }
   }
-  function setDynamic(on: boolean) {
-    dynamic = on;
-    store(DYNAMIC_KEY, on ? "on" : "off");
-    if (on) glideWindow();
-    else keepHeight();
+  async function setMode(next: WindowMode) {
+    if (next === mode) return;
+    const size = storedSize();
+    mode = next;
+    store(MODE_KEY, next);
+    if (next === "custom") {
+      window.clearTimeout(fitTimer);
+      if (size) await backend?.setWindowSize(size.width, size.height).catch(() => {});
+      else keepSize();
+      return;
+    }
+    if (next === "small" && window.innerWidth > DESIGN_WIDTH) {
+      await backend?.setWindowSize(DESIGN_WIDTH, window.innerHeight).catch(() => {});
+      await wait(60);
+    }
+    await glideTo(goal());
+  }
+  /** Whether resting on a device picture offers to replace it. Pictures
+   *  already put in stay either way. */
+  const OWN_PICTURES_KEY = "micdeck.ownPictures";
+  let ownPictures = $state(stored(OWN_PICTURES_KEY) === "on");
+  function setOwnPictures(on: boolean) {
+    ownPictures = on;
+    store(OWN_PICTURES_KEY, on ? "on" : "off");
   }
   let keepTimer = 0;
-  /** Remember the user's own height for the next start. */
-  function keepHeight() {
+  /** Remember the user's own size for the next start. */
+  /** The window has its own size back. Until then it is as large as every new
+   *  window, and keeping that would overwrite the size to restore. */
+  let sizeRestored = false;
+  function keepSize() {
     window.clearTimeout(keepTimer);
-    if (dynamic) return;
+    if (mode !== "custom" || !sizeRestored) return;
     keepTimer = window.setTimeout(() => {
-      if (!dynamic && place === "free" && !document.hidden) store(HEIGHT_KEY, String(window.innerHeight));
+      if (mode === "custom" && place === "free" && !document.hidden) store(SIZE_KEY, `${window.innerWidth}x${window.innerHeight}`);
     }, 400);
   }
+
+  // While the window glides, the page keeps the room for the larger of both
+  // heights and Windows moves the window's edge over it (`glide` in
+  // window_frame_win.rs). Resizing both had the page laid out anew with every
+  // picture, always a little behind the window.
+  /** The page has changed, but its frame waits until there is room. */
+  let holding = false;
+  /** Counts glides; set while one is on its way. */
+  let gliding = 0;
+  let glides = 0;
+  /** Something on the page opens or closes; the window follows. */
+  let following = false;
   let pageObserver: ResizeObserver | undefined;
   let fitTimer = 0;
-  async function fitNow() {
-    window.clearTimeout(fitTimer);
-    const pageEl = mainEl?.querySelector<HTMLElement>(".page:not(.leaving)");
-    if (!pageEl || !backend || !dynamic) return;
-    const zoom = Number(document.documentElement.style.zoom || 1);
+  /** How tall the start page is, for "small". */
+  let startHeight = 0;
+  /** Room for a page that is still growing. */
+  const HEADROOM_PX = 400;
+
+  /** Height the window should have, in the page's own px. */
+  function goal(): number {
+    const pageEl = pageRoot();
+    if (!pageEl) return 0;
     const bottom = pageEl.offsetTop + pageEl.offsetHeight + (ownFrame ? 14 : 22);
-    const height = Math.ceil(bottom * zoom);
-    if (glide) glide.to = height;
-    else await backend.fitHeight(height).catch(() => {});
+    if (page === "overview") startHeight = bottom;
+    return mode === "small" && startHeight > 0 ? startHeight : bottom;
   }
-  /** The window on its way to a new height; a change in between only moves
-   *  the goal. */
-  let glide: { from: number; to: number; began: number } | null = null;
-  function glideWindow() {
-    if (!dynamic) return;
-    // On from what is on screen, also in the middle of the last glide.
-    const next = { from: window.innerHeight, to: window.innerHeight, began: performance.now() };
-    const already = glide !== null;
-    glide = next;
-    void fitNow();
-    if (already) return;
-    const step = async (now: number) => {
-      if (!glide) return;
-      const x = Math.min(1, Math.max(0, (now - glide.began) / MORPH_MS));
-      const eased = x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2;
-      const height = Math.round(glide.from + (glide.to - glide.from) * eased);
-      const done = x === 1;
-      if (done) glide = null;
-      await backend?.fitHeight(height).catch(() => {});
-      if (!done) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+  const windowHeight = (height: number) => Math.ceil(height * Number(document.documentElement.style.zoom || 1));
+  const nextPicture = () => new Promise((r) => requestAnimationFrame(r));
+
+  /** The window takes exactly the height of the page. */
+  async function settleWindow() {
+    window.clearTimeout(fitTimer);
+    if (!backend || mode === "custom" || gliding || holding) return;
+    const height = goal();
+    if (!height) return;
+    following = false;
+    await backend.fitHeight(windowHeight(height)).catch(() => {});
+    await nextPicture();
+    if (!gliding && !holding && !following) switching = running;
+  }
+  /** The window moves to a new height, from wherever it is now. */
+  async function glideTo(height: number) {
+    holding = false;
+    if (!backend || !height || mode === "custom" || place !== "free") return;
+    const mine = (gliding = ++glides);
+    const to = windowHeight(height);
+    holding = true;
+    await backend.holdPage(to).catch(() => {});
+    // The first picture of a new page in its new room takes longest.
+    for (let i = 0; i < 8 && window.innerHeight < to - 1; i++) await nextPicture();
+    await nextPicture();
+    await nextPicture();
+    holding = false;
+    void backend
+      .glideHeight(to, MORPH_MS)
+      .catch(() => {})
+      .then(() => wait(MORPH_MS + 30))
+      .then(() => {
+        if (gliding !== mine) return;
+        gliding = 0;
+        void settleWindow();
+      });
+  }
+  /** The page changed its height without a page change. */
+  function followPage() {
+    // Also in "custom": whoever picks "small" later is on another page then.
+    const height = windowHeight(goal());
+    if (!backend || mode === "custom" || gliding || holding || place !== "free") return;
+    if (!following && Math.abs(height - window.innerHeight) > 1) {
+      following = switching = true;
+      safe(backend.holdPage(Math.max(height, window.innerHeight) + HEADROOM_PX));
+    }
+    if (following) safe(backend.followHeight(height));
+    fitWindow();
   }
   function fitWindow() {
     window.clearTimeout(fitTimer);
-    fitTimer = window.setTimeout(fitNow, 80);
+    fitTimer = window.setTimeout(settleWindow, 120);
   }
   const ready = $derived(snapshot !== null);
   $effect(() => {
@@ -198,7 +276,7 @@
       pageObserver?.disconnect();
       const pageEl = mainEl?.querySelector<HTMLElement>(".page:not(.leaving)");
       if (!pageEl) return;
-      pageObserver = new ResizeObserver(fitWindow);
+      pageObserver = new ResizeObserver(followPage);
       pageObserver.observe(pageEl);
     });
   });
@@ -210,6 +288,8 @@
    *  as high as the new page. */
   let switching = $state(false);
   let settle = 0;
+  /** From one page to the next, until everything has arrived. */
+  let between = $state(false);
 
   /** A picture of the page as it is, laid over the next one to fade out. */
   function leaveBehind(old: HTMLElement): HTMLElement {
@@ -231,39 +311,38 @@
    *  on from what is on screen, straight to the page picked last. */
   async function followAim() {
     window.clearTimeout(settle);
-    switching = true;
+    switching = between = true;
     const quick = document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     while (page !== aim) {
       const old = pageRoot();
       const before = firstPanel()?.offsetHeight ?? 0;
       if (old && !quick) {
         // A page that has only just begun to show is gone sooner.
-        const from = Number(getComputedStyle(old).opacity);
+        const shown = Number(getComputedStyle(old).opacity);
         const copy = leaveBehind(old);
-        copy.animate([{ opacity: from }, { opacity: 0 }], { duration: OUT_MS, easing: "ease-in-out", fill: "forwards" }).finished.finally(() => copy.remove());
+        copy.animate([{ opacity: shown }, { opacity: 0 }], { duration: OUT_MS, easing: "ease-in-out", fill: "forwards" }).finished.finally(() => copy.remove());
       }
       const here = aim;
+      holding = !quick && mode !== "custom" && place === "free";
       page = here;
       remember(here);
       await tick();
       if (mainEl) mainEl.scrollTop = 0;
       const panel = firstPanel();
       const more = (panel?.offsetHeight ?? 0) - before;
-      if (!quick) {
-        pageRoot()?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: IN_MS, delay: IN_AFTER_MS, easing: "ease-in-out", fill: "backwards" });
-        if (more > 0) panel?.animate([{ clipPath: `inset(0 0 ${more}px 0 round 0 0 18px 18px)` }, { clipPath: "inset(0 0 0 0 round 0 0 18px 18px)" }], { duration: MORPH_MS, easing: EASING });
-      }
+      if (!quick) pageRoot()?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: IN_MS, delay: IN_AFTER_MS, easing: "ease-in-out", fill: "backwards" });
       if (here === "app") backend?.appSettings().then((s) => (appSettings = s), () => {});
-      if (quick) await Promise.all([measureFrame(), fitNow()]);
+      if (quick) await Promise.all([measureFrame(), settleWindow()]);
       else {
-        glideWindow();
+        await glideTo(goal());
+        if (more > 0) panel?.animate([{ clipPath: `inset(0 0 ${more}px 0 round 0 0 18px 18px)` }, { clipPath: "inset(0 0 0 0 round 0 0 18px 18px)" }], { duration: MORPH_MS, easing: EASING });
         await measureFrame();
       }
       for (let ms = 0; ms < MORPH_MS && aim === here && !quick; ms += 30) await wait(30);
     }
-    // The window's new size arrives a moment after the call.
-    settle = window.setTimeout(() => (switching = false), 150);
     running = false;
+    // The window's new size arrives a moment after the call.
+    settle = window.setTimeout(() => (switching = between = false), 150);
   }
   let running = false;
 
@@ -420,6 +499,9 @@
       if (ownFrame) backend?.windowPlace().then((p) => (place = p), () => {});
     };
     window.addEventListener("resize", checkPlace);
+    const followResize = () => {
+      if (!gliding && !holding && !following) fitWindow();
+    };
     const checkFocus = () => (focused = document.hasFocus());
     unlisten.push(paceCssLoops());
     checkFocus();
@@ -427,14 +509,15 @@
     window.addEventListener("blur", checkFocus);
     window.addEventListener("resize", fit);
     window.addEventListener("resize", measureFrame);
-    window.addEventListener("resize", fitWindow);
-    window.addEventListener("resize", keepHeight);
+    window.addEventListener("resize", followResize);
+    window.addEventListener("resize", keepSize);
 
     (async () => {
       try {
         backend = await connect();
-        const own = Number(stored(HEIGHT_KEY));
-        if (!dynamic && own > 0) safe(backend.fitHeight(own));
+        const own = storedSize();
+        if (mode === "custom" && own) await backend.setWindowSize(own.width, own.height).catch(() => {});
+        sizeRestored = true;
         checkPlace();
         // Listeners registered after the page went away are removed at once.
         const listen = (u: () => void) => (closed ? u() : unlisten.push(u));
@@ -474,8 +557,8 @@
       window.removeEventListener("focus", checkFocus);
       window.removeEventListener("blur", checkFocus);
       window.removeEventListener("resize", measureFrame);
-      window.removeEventListener("resize", fitWindow);
-      window.removeEventListener("resize", keepHeight);
+      window.removeEventListener("resize", followResize);
+      window.removeEventListener("resize", keepSize);
       pageObserver?.disconnect();
       observer?.disconnect();
       unlisten.forEach((u) => u());
@@ -490,7 +573,7 @@
   <!-- The strip above the tabs. Tauri moves the window here and maximizes it
        on a double click. -->
   {#if ownFrame}<div class="grip" data-tauri-drag-region></div>{/if}
-  <main bind:this={mainEl} class:switching style:--sheet={page === "overview" ? "var(--surface)" : "var(--sheet-sub)"}>
+  <main bind:this={mainEl} class:switching class:gliding={between} style:--sheet={page === "overview" ? "var(--surface)" : "var(--sheet-sub)"}>
     {#if frame}
       <div class="frame" style:top="{frame.top}px" style:height="{frame.height}px">
         <div class="sheet" style:top="{frame.bar}px"></div>
@@ -535,13 +618,13 @@
       </section>
     {:else if snapshot}
       {#if page === "overview"}
-        <Overview {snapshot} {level} {images} labels={channelLabels} setup={setupSteps} {now} {actions} {go} />
+        <Overview {snapshot} {level} {images} labels={channelLabels} setup={setupSteps} {now} {actions} {ownPictures} {go} />
       {:else if page === "device"}
-        <Device {snapshot} {images} {now} onchange={actions.setSetting} onrestart={actions.restart} onlanguage={setLanguage} />
+        <Device {snapshot} {images} {now} onchange={actions.setSetting} onrestart={actions.restart} onlanguage={setLanguage} sideButtonMute={appSettings?.sideButtonMute ?? null} onsidebutton={(on) => setAppSetting("sideButtonMute", on)} />
       {:else if page === "diagnose"}
         <Diagnose {snapshot} />
       {:else}
-        <AppPage settings={appSettings} audio={snapshot.audio} hasStatus={snapshot.receiver?.link.kind === "open"} onchange={setAppSetting} onvolume={setMuteSoundVolume} onduck={setDuckAmount} onlanguage={setLanguage} oninput={setInput} {dynamic} ondynamic={setDynamic} />
+        <AppPage settings={appSettings} audio={snapshot.audio} hasStatus={snapshot.receiver?.link.kind === "open"} onchange={setAppSetting} onvolume={setMuteSoundVolume} onduck={setDuckAmount} onlanguage={setLanguage} oninput={setInput} windowMode={mode} onwindowmode={setMode} {ownPictures} onownpictures={setOwnPictures} />
       {/if}
     {:else}
       <p class="muted">{t("Starte …", "Starting …")}</p>
@@ -636,8 +719,12 @@
     right: var(--edge);
     border-radius: 22px;
     background: #1c1e21;
+  }
+  /* Same time and curve as the window (`MORPH_MS`, `EASING`). When something
+     opens on the page, the frame follows it directly. */
+  main.gliding .frame {
     transition:
-      height 300ms cubic-bezier(0.3, 0.7, 0.2, 1),
+      height 380ms cubic-bezier(0.4, 0, 0.1, 1),
       top 300ms ease;
   }
   /* Lies behind the first panel in the same colour and stays when the page
@@ -681,9 +768,14 @@
     right: -12px;
     background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--sheet) 12px);
   }
-  .tab.at-left::before,
-  .tab.at-right::after {
+  .tab.at-left::before {
     display: none;
+  }
+  /* Beside the last tab there is only the margin: as wide as that. */
+  .tab.at-right::after {
+    right: -6px;
+    width: 6px;
+    background: radial-gradient(6px 12px at 100% 0, transparent 96%, var(--sheet) 100%);
   }
   /* The first panel continues the tab: flat panel colour, no top edge. */
   main :global(.page > :first-child) {

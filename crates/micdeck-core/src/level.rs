@@ -122,7 +122,8 @@ const LOUDNESS_HYSTERESIS_DB: f32 = 2.0;
 /// Plain-language loudness of what arrives at the PC, quietest first. The
 /// boundaries are RMS dBFS of the louder channel and only a rough guide: the
 /// same voice reads louder with more gain on the receiver.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum LoudnessClass {
     Silence,
     VeryQuiet,

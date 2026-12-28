@@ -39,6 +39,8 @@ zbus = { version = "5", default-features = false, features = ["async-io", "block
 audio-win = { workspace = true }
 # Windows uses Tauri's own tray icon.
 tauri = { version = "2", features = ["tray-icon"] }
+# The web view's own size while the window glides; the version Tauri uses.
+windows = { version = "0.62", features = ["Win32_Foundation"] }
 
 [features]
 # Enabled by `tauri build`: serve the bundled frontend instead of the dev server.

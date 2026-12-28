@@ -68,6 +68,7 @@
   {/if}
 
   {#if level}
+    <div class="room">
     {#if powerOn}
       <div class="nc">
         <span class="label">{level.label}</span>
@@ -91,6 +92,7 @@
         {#if common === null && level.locked}<span class="why">{level.locked}</span>{/if}
       </button>
     {/if}
+    </div>
   {/if}
   </div>
 </div>
@@ -114,9 +116,22 @@
     font-size: 13px;
     color: var(--text-3);
   }
-  .rows {
+  .rows,
+  .inner {
     flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .rows {
     position: relative;
+  }
+  /* What is left between the line and the footer; the selector sits in the
+     middle of it. */
+  .room {
+    flex: 1;
+    display: grid;
+    align-items: center;
+    border-top: 1px solid var(--line);
   }
   /* The glass reaches a little beyond the rows so it reads as a pane. */
   .rows.locked {
@@ -132,8 +147,7 @@
     display: grid;
     align-content: start;
     gap: 7px;
-    padding: 12px 0 0;
-    border-top: 1px solid var(--line);
+    padding: 10px 0 0;
   }
   .wake {
     width: 100%;
@@ -143,7 +157,6 @@
     color: inherit;
     background: none;
     border: 0;
-    border-top: 1px solid var(--line);
     cursor: pointer;
     border-radius: 0;
   }

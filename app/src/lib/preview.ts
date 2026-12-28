@@ -5,12 +5,18 @@
 // #off (receiver switched off on USB), #low (microphone battery at half),
 // #windows (no status from the transmitters, but sound), #windows-silent (no sound either),
 // #jack (receiver on its 3.5 mm output, front and back socket plugged).
+// `?gain=6` sets the receiver's dial (12, 6, 0, -6, -12); arrow up and down turn it.
+// `?one`: transmitter 2 is not linked.
+// `?testfails` ends the microphone test with its longest message.
 // `?images=<url>` loads receiver.webp and transmitter.webp from there instead
 // of the built-in pictures.
 
 import type { Backend } from "./api";
 import type { AppSettings, Check, SetupStep, DeviceImages, LevelFrame, SettingView, Snapshot, TransmitterView, WriteLogEntry } from "./types";
 import { i18n, t } from "./i18n.svelte";
+
+/** Turned with the arrow keys up and down. */
+let previewGain = Number(new URLSearchParams(location.search).get("gain") ?? 0);
 
 const NODE = "preview.dji-mic-mini.input";
 
@@ -208,7 +214,7 @@ function snapshot(kind: string): Snapshot {
 function snapshotOf(kind: string): Snapshot {
   const tx = (unit: number, gauge: number): TransmitterView => ({
     unit,
-    connected: kind.startsWith("windows") || kind === "no-permission" || kind === "unplugged" || kind === "off" ? null : kind !== "no-tx",
+    connected: kind.startsWith("windows") || kind === "no-permission" || kind === "unplugged" || kind === "off" ? null : kind !== "no-tx" && !(unit === 2 && new URLSearchParams(location.search).has("one")),
     name: kind === "no-tx" || kind === "no-permission" ? null : "DJI Mic Mini",
     serial: null,
     firmware: kind === "no-tx" ? null : "02.03.17.00",
@@ -245,7 +251,7 @@ function snapshotOf(kind: string): Snapshot {
           protocolVersion: kind === "no-permission" ? null : 2,
           link: kind.startsWith("windows") ? { kind: "noDriver" } : kind === "no-permission" ? { kind: "permissionDenied" } : { kind: "open" },
           telemetryLive: kind !== "no-permission",
-          gainDialDb: kind === "no-permission" ? null : 0,
+          gainDialDb: kind === "no-permission" ? null : previewGain,
           settings: {},
           alsaCards: [5],
           switchedOff: kind === "off",
@@ -270,6 +276,7 @@ function snapshotOf(kind: string): Snapshot {
         peakDbfs: present ? -14 : null,
         loudnessDbfs: present ? -30 : null,
         loudness: present ? t("Normale Sprechlautstärke", "Normal speaking level") : null,
+        loudnessClass: present ? "speech" : null,
         silentForMs: null,
         clippedRecently: false,
       },
@@ -305,6 +312,12 @@ export function previewBackend(): Backend {
   const kind = () => location.hash.slice(1) || "ready";
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach((l) => l());
+  window.addEventListener("keydown", (e) => {
+    const turn = { ArrowUp: 6, ArrowDown: -6 }[e.key];
+    if (!turn) return;
+    previewGain = Math.max(-12, Math.min(12, previewGain + turn));
+    changed();
+  });
   const label = (id: string, v: string | undefined) =>
     specs().find((s) => s.id === id)?.options.find((o) => o.value === v)?.label ?? v ?? null;
   return {
@@ -328,6 +341,10 @@ export function previewBackend(): Backend {
     setMeterWanted: async () => {},
     onRest: async () => () => {},
     fitHeight: async () => {},
+    holdPage: async () => {},
+    glideHeight: async () => {},
+    followHeight: async () => {},
+    setWindowSize: async () => {},
     setMuted: async (m) => {
       muted = m;
       changed();
@@ -351,7 +368,10 @@ export function previewBackend(): Backend {
       const listen = (first: boolean) => go({ kind: "listening", first }, 2600, record);
       const record = () => go({ kind: "recording", maxMs: 15000 }, 6000, play);
       const play = () => go({ kind: "playing", durationMs: 6000 }, 6400, () => listen(false));
-      listen(true);
+      if (new URLSearchParams(location.search).has("testfails")) {
+        micTest = { kind: "failed", message: t("Nichts gehört – ist das Mikrofon stumm oder zu leise?", "Heard nothing – is the microphone muted or too quiet?") };
+        changed();
+      } else listen(true);
     },
     stopMicTest: async () => {
       window.clearTimeout(micTimer);
@@ -371,8 +391,12 @@ export function previewBackend(): Backend {
       log.unshift(entry);
       changed();
       window.setTimeout(() => {
-        values[id] = value;
         pending = null;
+        if (value === "off" && new URLSearchParams(location.search).has("settingfails")) {
+          log[log.indexOf(entry)] = { ...entry, phase: { kind: "failed", message: "timeout" }, summary: t("Der Empfänger hat nicht geantwortet.", "The receiver did not answer."), ok: false };
+          return changed();
+        }
+        values[id] = value;
         log[log.indexOf(entry)] = { ...entry, phase: { kind: "confirmed" }, summary: t("Übernommen und zurückgelesen", "Applied and read back"), ok: true };
         changed();
       }, 700);

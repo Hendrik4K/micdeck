@@ -19,6 +19,8 @@ export const SOUND_FROM = -48;
 export const QUIET_AFTER_S = 2;
 export const MARK_INDEX = (LOUD_FROM - SCALE_MIN) / STEP_DB;
 
+import type { BatteryView, LoudnessClass } from "./types";
+
 export type CardStatus = "off" | "muted" | "silent" | "calm" | "quiet" | "good" | "loud" | "clipped";
 
 export interface CardReading {
@@ -30,6 +32,10 @@ export interface CardReading {
   peak: number | null;
   /** Full scale was reached in the last seconds. */
   clipped: boolean;
+  /** How loud the voice is, in the words of the audio monitor. */
+  loudness?: string | null;
+  loudnessClass?: LoudnessClass | null;
+  battery?: BatteryView | null;
 }
 
 export const playing = (s: CardStatus) => s === "quiet" || s === "good" || s === "loud" || s === "clipped";
@@ -43,6 +49,9 @@ export function statusOf(r: CardReading, held: number): CardStatus {
   if (held >= LOUD_FROM) return "loud";
   return held >= GOOD_FROM ? "good" : "quiet";
 }
+
+/** The audio monitor's word, as a status: normal speech is good. */
+const HEARD: Record<LoudnessClass, CardStatus> = { silence: "calm", veryQuiet: "quiet", quiet: "quiet", speech: "good", loud: "loud", veryLoud: "loud" };
 
 type Rgb = [number, number, number];
 const GREEN: Rgb = [0x30, 0xd1, 0x58];
@@ -87,22 +96,29 @@ const CALM_AFTER = 5;
 const HOLD_S = 1.2;
 const HOLD_FALL = 9;
 const FALL = 24;
-/** The name stays this long before the scale's first number takes its place. */
+/** The battery stays this long before the scale's first number takes its place. */
+const BATTERY_HOLD = 1.5;
+/** The name takes a moment to write itself in, so it stays longer. */
 const TITLE_HOLD = 4;
 
 export interface CardLook {
   status: CardStatus;
+  /** Shown in place of the status, if there is one. */
+  word: string | null;
   textOpacity: number;
   dot: string;
   mark: string;
   bang: number;
   value: string;
   number: number;
+  /** The same level, unrounded. */
+  db: number;
   fold: number;
   line: number;
   segments: string[];
   titleReveal: number;
   title: number;
+  battery: number;
   min: number;
 }
 
@@ -126,6 +142,7 @@ export class LevelCard {
   private fold = 1;
   private frame = 0;
   private text: CardStatus = "off";
+  private word: string | null = null;
   private textLevel = 1;
   private intro = 99;
 
@@ -156,15 +173,25 @@ export class LevelCard {
     if (live) this.lastPlay = now;
     // A pause between sentences keeps the status for a few seconds.
     const quiet = this.clock - this.lastSound;
-    const shown = now === "calm" && quiet < CALM_AFTER ? this.lastPlay : now;
+    let shown = now === "calm" && quiet < CALM_AFTER ? this.lastPlay : now;
+    // How loud the voice is says the audio monitor, in the same words.
+    let word: string | null = null;
+    if (r.loudness && r.loudnessClass && (now === "calm" || (live && now !== "clipped"))) {
+      word = r.loudness;
+      shown = HEARD[r.loudnessClass];
+    }
     const k = instant ? 1 : 0.2;
 
     if (instant) {
       this.text = shown;
+      this.word = word;
       this.textLevel = 1;
-    } else if (this.text !== shown) {
+    } else if (this.word !== word || (!word && this.text !== shown)) {
       this.textLevel = Math.max(0, this.textLevel - 1 / (0.2 * FPS));
-      if (this.textLevel <= 0) this.text = shown;
+      if (this.textLevel <= 0) {
+        this.text = shown;
+        this.word = word;
+      }
     } else this.textLevel = Math.min(1, this.textLevel + 1 / (0.26 * FPS));
 
     const goal = shown === "good" ? CHECK : playing(shown) ? BANG : DASH;
@@ -203,18 +230,21 @@ export class LevelCard {
     const m = this.markNow.map((p) => p.map((v) => v.toFixed(2)).join(" "));
     return {
       status: this.text,
+      word: this.word,
       textOpacity: smooth(this.textLevel),
       dot: css(this.dot),
       mark: `M${m[0]}L${m[1]}M${m[2]}L${m[3]}`,
       bang: smooth(this.bang),
       value: css(this.value),
       number: Math.round(this.number),
+      db: this.number,
       fold: Math.max(0.001, 1 - smooth(this.fold / 0.8)),
       line: smooth((this.fold - 0.5) / 0.5),
       segments,
       titleReveal: smooth((this.intro - 0.3) / 0.9) * 1.2 - 0.2,
       title: 1 - smooth((this.intro - TITLE_HOLD) / 0.4),
-      min: smooth((this.intro - TITLE_HOLD - 0.25) / 0.45),
+      battery: 1 - smooth((this.intro - BATTERY_HOLD) / 0.4),
+      min: smooth((this.intro - BATTERY_HOLD - 0.25) / 0.45),
     };
   }
 }

@@ -278,7 +278,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audio-pw"
-version = "26.12.28"
+version = "26.12.28+7"
 dependencies = [
  "log",
  "micdeck-core",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "audio-win"
-version = "26.12.28"
+version = "26.12.28+7"
 dependencies = [
  "env_logger",
  "log",
@@ -928,7 +928,7 @@ dependencies = [
 
 [[package]]
 name = "dji-protocol"
-version = "26.12.28"
+version = "26.12.28+7"
 dependencies = [
  "serde",
  "serde_json",
@@ -2260,7 +2260,7 @@ dependencies = [
 
 [[package]]
 name = "micdeck"
-version = "26.12.28"
+version = "26.12.28+7"
 dependencies = [
  "audio-pw",
  "audio-win",
@@ -2275,13 +2275,14 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-single-instance",
  "usb-link",
+ "windows",
  "x11rb",
  "zbus",
 ]
 
 [[package]]
 name = "micdeck-core"
-version = "26.12.28"
+version = "26.12.28+7"
 dependencies = [
  "dji-protocol",
  "serde",
@@ -4365,7 +4366,7 @@ dependencies = [
 
 [[package]]
 name = "usb-link"
-version = "26.12.28"
+version = "26.12.28+7"
 dependencies = [
  "dji-protocol",
  "env_logger",

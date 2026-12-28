@@ -6,7 +6,7 @@
 
 <p align="center"><img src="https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu%20%7C%20Mint-3c6eb4" alt="Linux"> <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11"> <img src="https://img.shields.io/github/v/release/Hendrik4K/micdeck?label=Version&color=2fd27a" alt="Version"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="Cloud: none"> <img src="https://img.shields.io/badge/License-MIT%20%7C%20Apache--2.0-555" alt="License"></p>
 
-<p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Pointer hovers the MicDeck panel icon, menu with live level, click opens MicDeck, noise cancelling switched on, settings opened"></p>
+<p align="center"><img src="docs/screenshots/ablauf-en.webp" width="820" alt="MicDeck in short: green means ready, one click mutes, the receiver's gain dial is shown live, safety track switched on and switched off again with one click on the start page"></p>
 
 DJI ships no desktop app for the Mic Mini. MicDeck fills the gap: it reads the receiver over USB, checks in PipeWire whether the sound really arrives, and boils it all down to one traffic light. Green means: start talking, you're good. On top of that you switch noise cancelling, mono/stereo and friends like in DJI's phone app, just on your PC.
 
@@ -18,7 +18,7 @@ DJI ships no desktop app for the Mic Mini. MicDeck fills the gap: it reads the r
 
 <p align="center"><a href="https://github.com/Hendrik4K/micdeck/releases/latest/download/MicDeck-Setup-x64.exe"><img src="docs/badges/download-windows.svg" height="64" alt="Download for Windows 11 – free, no admin rights"></a></p>
 
-> This page describes the current source code, version 26.12.28 (year, month, day). The download can be a little older: the version badge above shows what you get.
+> This page describes the current source code, version 26.12.28.7 (year, month, day). The download can be a little older: the version badge above shows what you get.
 
 <details>
 <summary><b>🚀 Quick start</b></summary>
@@ -76,13 +76,13 @@ Without the `clang` package, libclang doesn't find its own headers (`stdbool.h`)
 - **Traffic light at a glance**<br>Green (ready), yellow (connected, but e.g. muted, no sound or not the default input), red (not connected). Every state comes with a check list and a concrete fix.
 - **Panel menu on hover**<br>On Cinnamon, hovering the icon opens a menu: status, live level, mute and the most important switches. A click on the icon opens MicDeck. While a program is recording, the icon pulses.
 - **Device settings like DJI's app**<br>Noise cancelling (on/off, basic/strong), mono/stereo, backup recording, low cut, clipping control, auto power-off, power with the camera, transmitter button, transmitter LED. A change only counts once the receiver acknowledges it **and** reports the new value.
-- **Live level**<br>In dBFS, with a clipping indicator and loudness in words. A click on a value shows 0 to 100 % instead. Measured in memory only, while a meter is visible.
+- **Live level**<br>In dBFS, with a clipping indicator and loudness in words. A click on a value shows 0 to 100 % instead, also in the card over the taskbar icon. Measured in memory only, while a meter is visible.
 - **Big mute button**<br>Flips the mute switch inside the receiver itself, so no program gets sound. If another program lifts the mute, MicDeck warns you. On Windows the button on the side of the microphone does it too: one short press, and a short sound tells you whether you are muted or live again (both can be switched off on the *App* page).
 - **Others get quieter while somebody speaks (Windows)**<br>When somebody speaks in Discord, Teams or Zoom, or Claude answers, music, videos and games get quieter and return to their old volume afterwards. You set how far on the *App* page; it is off by default. While [Kopfhörerpegel](https://github.com/Hendrik4K/Kopfhoererpegel) is running, which can do the same, it goes first and MicDeck touches no volume.
 - **Microphone test**<br>Just talk: MicDeck records until you pause briefly and plays it back to you. Nothing is stored.
 - **Charging-case tricks**<br>Shows "charging" while the transmitter sits in its case. Optional: mute while in the case. And experimental: taking the transmitter out starts dictation in the Claude app, putting it back sends the message.
 - **Plug, unplug, replug**<br>All while running, no restart.
-- **Device pictures**<br>MicDeck ships pictures of the receiver and transmitter (AI-generated, without logos). Rest the pointer on a device for about 5 seconds until the ring closes, click "Upload PNG" and drop in your own photo. "Default" brings the built-in picture back.
+- **Device pictures**<br>MicDeck ships pictures of the receiver and transmitter (AI-generated, without logos). Switch on "Upload your own pictures" on the *App* page, rest the pointer on a device for about 5 seconds until the ring closes, click "Upload PNG" and drop in your own photo. "Default" brings the built-in picture back. In the built-in picture the receiver's dial turns along, the value it is set to turns orange (over your own picture it is shown as a label), and the lamps show what is lit on the receiver: green when linked, yellow with noise reduction, blinking green without a microphone; the glow at the top edge stands for mono (green) or stereo (cyan).
 
 <ins>Why it exists:</ins> DJI ships no Linux app, and the existing community tools ([DJI-Mic-Control](https://github.com/ShadowBitBasher/DJI-Mic-Control), [dji-mic-mo](https://github.com/usokawa/dji-mic-mo)) talk to the receiver but don't check the part that usually goes wrong on Linux: whether the sound really reaches PipeWire.
 
@@ -91,7 +91,7 @@ Without the `clang` package, libclang doesn't find its own headers (`stdbool.h`)
 <details>
 <summary><b>📷 More pictures</b></summary>
 
-<p align="center"><img src="docs/screenshots/ablauf-seiten.webp" width="820" alt="Tour of the MicDeck, Diagnostics and App pages"></p>
+<p align="center"><img src="docs/screenshots/ablauf-panel.webp" width="820" alt="Pointer hovers the MicDeck panel icon, menu with live level, click opens MicDeck, noise cancelling switched on, settings opened"></p>
 
 <p align="center"><img src="docs/screenshots/ablauf-bild.webp" width="820" alt="Pointer rests on the receiver for 5 seconds: the ring closes, Upload PNG puts in your own picture, Default brings the built-in one back"></p>
 
@@ -101,7 +101,7 @@ Without the `clang` package, libclang doesn't find its own headers (`stdbool.h`)
 | **Receiver on, no transmitter** | **Not connected** |
 | ![No transmitter](docs/screenshots/no-transmitter.png) | ![Not connected](docs/screenshots/unplugged.png) |
 
-*All pictures and animations show demo data from the browser preview, no real measurements. Desktop and panel in the first animation are staged.*
+*All pictures and animations show demo data from the browser preview, no real measurements. Desktop and panel in the animation with the panel icon are staged, and it still shows an older version.*
 
 </details>
 
